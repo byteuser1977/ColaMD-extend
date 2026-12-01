@@ -85,6 +85,8 @@ chapter: Act I · 集团全景
 
 ## 版式清单
 
+下表是内置版式，不是封闭列表：版式名可以自己新增，用一个自定义 CSS 就能接住，写法见下文「用自定义 CSS 新增版式」。
+
 | 版式 | 内容约定 |
 | --- | --- |
 | `cover` | 封面：`#` 主标题、`##` 副标题、首段导语；顶栏保留 logo 与报告名 |
@@ -267,6 +269,78 @@ body.presenting .cm-md-page-default .cm-md-page-lead {
 ```
 
 公开类名包括 `.cm-md-page-title`、`.cm-md-page-lead`、`.cm-md-page-default`、`.cm-md-page-kicker`、`.cm-md-slide-<layout>` 与 `.cm-md-page-start`。
+
+### 用自定义 CSS 新增版式（以 `newtype` 为例）
+
+版式名不是白名单：`<!-- slide: 任意小写名字 -->` 都会给该页所有行加上 `.cm-md-slide-<名字>` 类，放映时还会把名字写进 `#editor[data-slide-layout]`。因此新增一个版式不需要改代码，只要在导入的自定义主题 CSS 里给它写规则。
+
+第一步，文档里照常声明：
+
+```markdown
+---
+<!-- slide: newtype
+kicker: 自定义版式
+-->
+
+## 全屏强调页
+一句导语
+
+- **要点一** 说明
+- **要点二** 说明
+```
+
+第二步，在自定义主题 CSS（`~/.colamd/themes/*.css`）里写样式：
+
+```css
+/* 放映：整页垂直居中（容器级，仅放映生效） */
+body.presenting #editor[data-slide-layout='newtype'] .cm-content {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 92vh;
+}
+
+/* 行级规则：放映与导出都命中 */
+body.presenting .cm-md-slide-newtype.cm-md-page-title,
+body.slides-printing .cm-md-slide-newtype.cm-md-page-title {
+  font-size: 5.2em;
+  line-height: 1.05;
+  color: var(--pele-accent);
+  max-width: 14em;
+}
+
+body.presenting .cm-md-slide-newtype.cm-md-page-lead,
+body.slides-printing .cm-md-slide-newtype.cm-md-page-lead {
+  font-size: 1.35em;
+  max-width: 62%;
+}
+
+body.presenting .cm-md-slide-newtype.cm-md-li,
+body.slides-printing .cm-md-slide-newtype.cm-md-li {
+  list-style: none;
+  padding: 0.6em 0 0.6em 1.1em;
+  border-left: 3px solid var(--pele-accent);
+  margin-bottom: 0.8em;
+}
+```
+
+选择器与生效范围：
+
+| 选择器 | 生效范围 |
+| --- | --- |
+| `body.presenting …` | 放映 |
+| `body.slides-printing …` | 幻灯片导出 PDF |
+| `body.presenting #editor[data-slide-layout='名字'] …` | 仅放映的容器级布局 |
+
+注意事项：
+
+- 版式名必须小写字母开头、只含 `a-z0-9-`；`slide` 指令仅页首生效（该页第一个真实内容之前）。
+- 规则要带 `body.presenting` / `body.slides-printing` 前缀，否则会改到编辑视图的排版。
+- 自定义 CSS 在 `slides.css` 之后加载，同权重时后者胜出；`slides.css` 的容器级规则带 `#editor`，覆盖时也要带 `#editor`。
+- 导出是流式分纸，没有「当前页容器」：`flex` 居中、`column-count` 这类容器级规则只在放映生效，导出要用行级规则退化（参考内置 `two-col`）。
+- 导出的垂直居中由 `CENTERED_LAYOUTS` 决定，纯 CSS 无法动态居中；新版式要 PDF 精确居中，需把类名登记进 `src/renderer/slides-export.ts`，这是唯一需要改代码的地方。
+
+改完 CSS 后重新在「主题」菜单里选一次该主题，会重新读取文件生效。
 
 ## 放映与导出
 
