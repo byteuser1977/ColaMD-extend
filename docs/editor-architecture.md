@@ -112,6 +112,8 @@ HTML、图片、PDF 和富文本复制使用相同的编辑器表格结果。Wor
 
 图片不在块级之列：它的源码只有一行，本来就贴在眼前，点一下排版要还在。
 
+图片的相对路径在画图那一刻解析：Markdown 的 `![](img/a.png)` 与 HTML 块/行内 `<img src="img/a.png">` 都按当前文档的 `file://` URL 补齐成绝对地址，文件里的字一个都不改（保存时写回的仍是相对路径）。HTML widget 把基准也纳入 `eq()`，切换文档才会用新基准重建，不会沿用上一份文档的解析结果；图片异步加载完成后重新测量块高，下面的行不会因此错位。
+
 行内公式的替换与原子范围由同一份装饰驱动，进入编辑时一起退出；水平按键与公式本体点击在导航入口建立内部选区，不在插件 update 中派发事务。跨公式的选区保留完整源码字节，上下移动遵循原子边界，导出始终渲染。
 
 露出来的标记带 `cm-md-marker` 类并被压淡，和 Typora 一样。这个类不只是好看：它让复制和导出认得出「这不是正文」并把它丢掉。
@@ -154,7 +156,7 @@ HTML、图片、PDF 和富文本复制使用相同的编辑器表格结果。Wor
 - **整块替换不要再叠同起点的空替换**：Mermaid 已把整个围栏换成图表，开头的 `CodeMark` 就不必再用空替换藏一次。两者起点相同时，退出源码编辑的增量更新可能只留下空 `span`，图表要滚出视口再回来才出现。只对非空、未在编辑的 Mermaid 块跳过围栏隐藏。回归网：`npm run verify:features -- --mermaid-only`。
 - **不许在插件 `update` 里派发事务**：CM6 会报 `Calls to EditorView.update are not allowed while an update is in progress`，然后让那个插件直接崩掉，之后它不再更新。要派发就推到 `setTimeout` 里做。
 - **语法树是按视口惰性解析的**：`syntaxTree(state)` 只覆盖已经解析过的那一段。装饰从树上读，所以滚到没解析过的区域时，那几行会以**原始源码**显示（`- **加粗**`），要点一下才会重算。视口移动时推一把解析（`forceParsing`）再请装饰重算一次。**推一次不够**：`forceParsing` 有时间预算，机器忙的时候一次推不到视口末尾，而不再有第二次的话就永远停在那儿了，表现为图片、公式、脚注、图表整片不渲染。要一直补到铺满为止（次数封顶）。回归网：`npm run verify:scroll-render`。
-- **视口只渲染一屏**：CM6 只为视口附近的行建 DOM，其余用 `.cm-gap` 占位。任何把 DOM 当作「整篇文档」用的地方（导出、放映、复制）都必须先让整篇渲染出来（`ViewState.printing`），否则拿到的只有当前一屏。复制因此分两个口味：纯文本从文档本身取（`sliceDoc`，永远完整），HTML 只在选区确实落在已渲染范围里时才给；判「渲染出来了没有」看有没有 `.cm-gap`，不要看 `view.visibleRanges`，后者是「装饰没盖住的空隙」，不是「已经渲染的范围」。
+- **视口只渲染一屏**：CM6 只为视口附近的行建 DOM，其余用 `.cm-gap` 占位。任何把 DOM 当作「整篇文档」用的地方（导出、放映、复制）都必须先让整篇渲染出来（`ViewState.printing`），否则拿到的只有当前一屏。复制因此分两个口味：纯文本从文档本身取（`sliceDoc`，永远完整），HTML 只在选区确实落在已渲染范围里时才给；判「渲染出来了没有」看有没有 `.cm-gap`，不要看 `view.visibleRanges`，后者是「装饰没盖住的空隙」，不是「已经渲染的范围」。整篇渲染之后新出现的图片仍是异步加载的，打印或导出幻灯片前还要等它们完成（`print-layout.ts` 的 `waitForImages`，超时放行），否则纸上那块是空白。
 - **CM6 自带的复制处理器排在插件处理器之后**：它在自己的处理器里 `clearData()` 再写纯文本，我们写在插件链里的 `text/html` 会被它清掉，返回 `true` 也拦不住。自定义复制要挂在**祖先元素**（`#editor`）的冒泡阶段。
 - **语法着色的 tag 有继承关系，基准语法里多带的扩展会凭空染色**：`@codemirror/lang-markdown` 的 `markdownLanguage` 在 GFM 之外还带 Subscript、Superscript、Emoji 三个扩展，而这三个节点这个软件一个都不渲染。Emoji 尤其坑：它把「冒号 + 数字 + 冒号」也当 emoji 短代码（`@lezer/markdown` 的注释里明说不限字母、包括数字），于是时间轴里的 `00:00:17` 中间那段成了 `Emoji` 节点；而 `Emoji` 的 tag 是 `character`，`character` 又是 `string` 的**子标签**，正好命中代码块那条字符串着色规则，时间戳就绿了一段（2026-10-03 用户报的「时间轴出现绿字」）。判据是**只解析我们真的会渲染的东西**：基准语法用 CommonMark + GFM 自建，不要直接用 `markdownLanguage`。回归网：`npm run verify:features` 里的「时间戳不被当成 emoji 染色」。
 - **翻译成语义文档时先认块级 widget，再认行类**：mermaid 与块公式用 replace 装饰把源码换成一个 widget，但原来的行上仍留着 `cm-md-codeblock` 之类的类。`clean-html.ts` 的 `lineKind` 若先判 codeblock，就会把整张图、整块公式当成空代码块，导出的 HTML 里只剩一个空的 `<pre><code></code></pre>`。判据是行里有没有 `.cm-md-mermaid` / `.cm-md-math-block`，有就整块带走。回归网：`npm run verify:lib`。

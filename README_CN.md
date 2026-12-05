@@ -12,10 +12,10 @@ ColaMD 是一款开源、免费、优雅的 Markdown 编辑器，用于写作、
 
 无论是什么在写这个文件（Claude Code、Codex 这类 AI Agent，一个脚本，或另一个编辑器），ColaMD 都会立刻显示最新内容，不用重开文件，也不用手动刷新。
 
-**本仓库（ColaMD-extend）是 [marswaveai/ColaMD](https://github.com/marswaveai/colamd) 的扩展版**，当前基于上游 v2.7.12。上游的全部功能都在；扩展版在此之上陆续移植自有功能，见[扩展版功能](#扩展版功能)与[移植路线图](#移植路线图扩展版)。
+**本仓库（ColaMD-extend）是 [marswaveai/ColaMD](https://github.com/marswaveai/colamd) 的扩展版**，当前基于上游 v2.8.3。上游的全部功能都在；扩展版在此之上陆续移植自有功能，见[扩展版功能](#扩展版功能)与[移植路线图](#移植路线图扩展版)。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Upstream](https://img.shields.io/badge/upstream-v2.7.12-blue)](https://github.com/marswaveai/colamd)
+[![Upstream](https://img.shields.io/badge/upstream-v2.8.3-blue)](https://github.com/marswaveai/colamd)
 [![GitHub release](https://img.shields.io/github/release/byteuser1977/ColaMD-extend.svg)](https://github.com/byteuser1977/ColaMD-extend/releases)
 
 [下载](#下载) | [功能](#功能)
@@ -172,6 +172,7 @@ ColaMD 会继续把「免费、优雅、专注」这件事做好：
 * v2.0.2: 文件面板可调宽（180–420px，记住选择），大纲新增阅读进度高亮与跳转落点闪烁反馈
 
 * v2.3.0：文件面板里的文件夹可以就地展开，一个树根向下看，嵌套的文档只差一次点击；同时把外壳收紧一圈，标签从面板的边界线开始，拖拽调宽亮起的是分割线本身，长文件名改由浮层说全名，标题栏按钮用深浅表达状态
+* v2.8.3：合入上游 2.8.3 的列表版式与选区修复：一级列表与正文顶到同一列、有序序号按位数悬挂对齐、三击只选当前行、缩进行的选区按各自左边距绘制、标签页默认宽度加倍。扩展版同版修复 HTML 图片路径：编辑器里 HTML 块与行内 `<img>` 的相对路径按文档目录解析，Word 导出解析后再截图，PDF 与幻灯片导出打印前等待图片加载完成
 * v2.8.2：表格就地编辑合入：点格子直接改，不再整表露出源码，Tab 与 ⌘Enter 键位、中文组字保护齐备，格内公式、颜色标记与高亮不再跨列配对；双击有序列表序号可改起始号，续行缩进按上一项对齐；文件列表支持右键重命名（#195）；修复源码模式的大纲定位与查找滚动（#189）、引用空行露出 `>`（#206）；导出时隐藏 HTML 注释，Word 导出修复列表项以表格或代码块开头时段落顺序颠倒的问题（#209）；同一版还修好幻灯片导出的分页标记错位（多页不再挤在一张纸上），放映与导出的页顶安全区统一按 1080p 取 24px 写在页面容器上，section 版式改为顶部对齐
 * v2.8.1：npm 包可以直接启动应用。新增 `colamd` 启动器，`npx @bytechain.cn/colamd [文件]` 会优先使用本机 Electron，没装时通过 npx 临时安装；发布清单补上示例文档与主题模板，帮助菜单里的示例、速查表和可导入主题不再缺失；启动后数秒内异常退出时提示安全软件拦截 Electron 的可能原因与 `ELECTRON_BIN` 规避方式
 * v2.8.0：重写列表交互：列表只在标记后敲空格时触发，敲 `1.` 或 `-` 后按 Tab 不再误入列表；删除或替换有序列表首项时下方条目归回 `1.`；Tab 与 Shift+Tab 整棵子树同步升降级，支持多行选区批量调整；有序序号作为整体保护，折行用悬挂缩进对齐。顺带修掉普通段落下输入 `-` 被误认成二级标题下划线、围栏代码块与 HTML 块误排等常见误判。导出补上一块漏网：直接挂在编辑器根节点下的表格、Mermaid 图与块公式以前整块退回 Markdown 原文，现在按渲染好的样子整块进入 PDF / HTML / Word 导出

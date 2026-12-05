@@ -27,7 +27,7 @@ Word 没有 CSS，也看不懂 Markdown。所以整条链路分两段：
 | 文件 | 职责 |
 |---|---|
 | `src/renderer/editor/docx-style.ts` | 从当前主题的计算样式读出颜色/字体/字号，打包成 `DocxStyle` |
-| `src/renderer/editor/html-export.ts` | 找出 HTML 块，消毒后送截图，把原文替换成 `![HTML](colamd-html-N.png)` |
+| `src/renderer/editor/html-export.ts` | 找出 HTML 块，消毒后按当前文档 URL 解析块内 `<img>` 的相对路径，再送截图，把原文替换成 `![HTML](colamd-html-N.png)` |
 | `src/renderer/editor/math-export.ts` | 找出 `$…$` / `$$…$$`，KaTeX 渲染后送截图，替换成 `![公式](colamd-math-…-N.png)` |
 | `src/renderer/editor/mermaid-export.ts` | `markdownForWord()`：Pele 围栏画成 PNG，替换成 `![示意图](colamd-diagram-N.png)` |
 | `src/main/docx-export.ts` | Markdown → docx 的全部映射规则 |
@@ -40,11 +40,13 @@ Word 没有 CSS，也看不懂 Markdown。所以整条链路分两段：
 
 ```ts
 const style = readDocxStyle()
-const html = await markdownWithHtmlImages(getContent(), `#${style.text}`)
+const html = await markdownWithHtmlImages(getContent(), `#${style.text}`, currentFileUrl)
 const math = await markdownWithMathImages(html.content, isChinese(), `#${style.text}`)
 const payload = await markdownForWord(math.content, isChinese())
 await api.exportDOCX({ content, images, imageSizes, style })
 ```
+
+**HTML 块里的图片按文档目录解析。** 截图窗口的临时 HTML 在系统临时目录里，块内 `<img src="docs/a.png">` 这样的相对路径会按临时目录解析而加载失败。所以送截图前先把消毒结果里的 `img[src]` 用文档自己的 `file://` URL 解析成绝对地址（与编辑器渲染共用 `resolveImageSrc`），绝对地址与远程地址保持原样。
 
 **HTML 块必须先于公式替换。** 每一段替换都会改变文本偏移量；公式扫描用 Markdown 解析器现解析替换后的文本（不是复用编辑器的旧语法树），所以上一层替换后语法树必须重新建。反过来先换公式，HTML 块里的 `$…$` 会被误当成公式。扫描用 CodeMirror 的 markdown parser（`markdownLanguage.parser.parse`），不引入第二套解析器。
 
