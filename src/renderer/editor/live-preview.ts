@@ -327,7 +327,7 @@ export const documentFileUrlField = StateField.define<string | null>({
 })
 
 /** 把文件里的图片地址解析成浏览器能加载的地址。 */
-function resolveImageSrc(raw: string, base: string | null): string {
+export function resolveImageSrc(raw: string, base: string | null): string {
   const value = raw.trim().replace(/^<|>$/g, '')
   if (/^(?:https?:|file:|data:|blob:)/i.test(value)) return value
   if (!base) return value
@@ -1066,19 +1066,34 @@ class HTMLWidget extends WidgetType {
     readonly block: boolean,
     readonly from: number,
     readonly to: number,
+    readonly base: string | null,
   ) {
     super()
   }
 
   eq(other: HTMLWidget): boolean {
-    return other.source === this.source && other.block === this.block && other.from === this.from && other.to === this.to
+    return (
+      other.source === this.source &&
+      other.block === this.block &&
+      other.from === this.from &&
+      other.to === this.to &&
+      other.base === this.base
+    )
   }
 
   toDOM(): HTMLElement {
     const wrap = document.createElement(this.block ? 'div' : 'span')
     wrap.className = this.block ? 'cm-md-html cm-md-html-block' : 'cm-md-html cm-md-html-inline'
     withSourceRange(wrap, this.from, this.to)
-    wrap.appendChild(sanitizeHTML(this.source))
+    const fragment = sanitizeHTML(this.source)
+    // HTML 块里的 `<img src="img/a.png">` 和 `![]()` 一样是相对文档目录的路径：
+    // 消毒之后按文档 URL 解析，否则浏览器会拿应用自己的地址去拼，图就加载不出来。
+    for (const img of Array.from(fragment.querySelectorAll('img[src]'))) {
+      img.setAttribute('src', resolveImageSrc(img.getAttribute('src') ?? '', this.base))
+      img.addEventListener('load', () => remeasureAfterDraw())
+      img.addEventListener('error', () => remeasureAfterDraw())
+    }
+    wrap.appendChild(fragment)
     return wrap
   }
 }
@@ -1113,6 +1128,7 @@ function collectHTML(
   front: Range | null,
   zones: ActiveZone[],
 ): void {
+  const base = state.field(documentFileUrlField, false) ?? documentFileUrl
   // 成对的行内标签（`<span style="color:red">文字</span>`）一起处理：闭标签的起点记下来，
   // 轮到它时就跳过。否则两个标签各自成一个 widget，样式落在空标签上（#125）。
   const paired = new Set<number>()
@@ -1144,7 +1160,7 @@ function collectHTML(
       // HTML 块跨行 → block 装饰：跨行 inline replace 在增量更新时 widget 不会
       // 被重建，退出源码后整块消失（见 collectMath）。行内标签不跨行，保持 inline。
       deco: Decoration.replace({
-        widget: new widget(source, block, node.from, node.to),
+        widget: new widget(source, block, node.from, node.to, base),
         block:
           block &&
           state.doc.lineAt(node.from).from === node.from &&

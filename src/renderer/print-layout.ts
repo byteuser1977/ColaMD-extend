@@ -95,6 +95,20 @@ export function restoreViewport(): void {
 }
 
 /**
+ * 等纸面上的图片加载完。
+ *
+ * 整篇渲染刚新建的图片是异步加载的，不等它们，打印出来就是一块空白。
+ * 加载失败或超时就放行：图没上纸，也比导出卡死好。
+ */
+export async function waitForImages(timeoutMs = 5000): Promise<void> {
+  const pending = (): boolean => Array.from(document.images).some((image) => !image.complete)
+  const deadline = Date.now() + timeoutMs
+  while (pending() && Date.now() < deadline) await nextFrame()
+  // 图片撑高块之后还要再排一帧，打印量到的才是最终高度。
+  await nextFrame()
+}
+
+/**
  * 摊平成纸并渲染整篇。主进程在打印前 await 它。
  *
  * 摊平是为了分页：CM6 的编辑器与滚动容器是 flex 加固定高度，强制分页在它们里面不生效。

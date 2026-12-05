@@ -7,6 +7,7 @@
 
 import { markdownLanguage } from '@codemirror/lang-markdown'
 import { sanitizeHTML } from './html-sanitize'
+import { resolveImageSrc } from './live-preview'
 import { wordExportStyles, type MathExportResult } from './math-export'
 
 /** 与 `document.css` 的阅读列宽一致；截图宽度也按它来。 */
@@ -14,7 +15,11 @@ const BLOCK_WIDTH = 600
 
 const EMPTY: Pick<MathExportResult, 'images' | 'sizes'> = { images: {}, sizes: {} }
 
-export async function markdownWithHtmlImages(markdown: string, color: string): Promise<MathExportResult> {
+export async function markdownWithHtmlImages(
+  markdown: string,
+  color: string,
+  base: string | null = null,
+): Promise<MathExportResult> {
   const api = window.electronAPI
   if (!api?.renderHtmlImages) return { content: markdown, ...EMPTY }
 
@@ -36,7 +41,13 @@ export async function markdownWithHtmlImages(markdown: string, color: string): P
 
   const items = unique.flatMap((range) => {
     const holder = document.createElement('div')
-    holder.appendChild(sanitizeHTML(markdown.slice(range.from, range.to)))
+    const fragment = sanitizeHTML(markdown.slice(range.from, range.to))
+    // 截图窗口在临时目录里，相对路径会按临时目录解析而加载失败；
+    // 和编辑器一样按文档 URL 解析成绝对地址再交给截图。
+    for (const img of Array.from(fragment.querySelectorAll('img[src]'))) {
+      img.setAttribute('src', resolveImageSrc(img.getAttribute('src') ?? '', base))
+    }
+    holder.appendChild(fragment)
     const inner = holder.innerHTML.trim()
     // 整块被消毒规则删掉（例如只有 <script>）时没有可画的内容。
     if (inner === '') return []

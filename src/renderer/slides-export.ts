@@ -16,7 +16,7 @@
 
 import { PAGE_CLASS_PREFIX, PAGE_START_CLASS } from './editor/live-preview'
 import { deckPages, tagBlockWidgets } from './slideshow'
-import { renderWholeDocument, restoreViewport } from './print-layout'
+import { renderWholeDocument, restoreViewport, waitForImages } from './print-layout'
 
 /** 16:9, the shape a projector expects and the shape the deck fills. */
 const PAGE_WIDTH_INCHES = 20
@@ -333,6 +333,8 @@ export async function enterPrintLayout(): Promise<SlidesSheet | false> {
   tagBlockWidgets(root)
   // 图是异步画的：整篇渲染刚新建的那些还没内容，等它们画完再量页高、再交给打印。
   await waitForDiagrams(root)
+  // 图片同样异步加载，不等就印成空白；顺带让画完的图重新量高度。
+  await waitForImages()
 
   const deck = deckPages()
   if (deck.length === 0) {

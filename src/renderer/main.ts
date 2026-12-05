@@ -8,7 +8,7 @@ import { EditorView } from '@codemirror/view'
 import { documentHTMLFrom } from './editor/clean-html'
 import { isPresenting, startSlideshow, stopSlideshow } from './slideshow'
 import { enterPrintLayout, exitPrintLayout, reanchorPageStarts } from './slides-export'
-import { enterPaperLayout, exitPaperLayout } from './print-layout'
+import { enterPaperLayout, exitPaperLayout, waitForImages } from './print-layout'
 import { SearchPanel } from './editor/search-panel'
 import { applyTheme, loadSavedTheme, onThemeChange } from './themes/theme-manager'
 import { setUiLanguage, isChinese, type UiLanguage } from './ui-language'
@@ -1836,6 +1836,8 @@ window.__colamdPrintExport = {
   enter: async () => {
     setCleanExport(true)
     await enterPaperLayout()
+    // 整篇渲染刚新建的图片是异步加载的，不等就会在纸上留下空白。
+    await waitForImages()
     // 摊平会重排，页首标记可能随行元素重建被覆盖；这里是打印前最后一步，
     // 补完就交给主进程 printToPDF，中间不再有让 CodeMirror 重算的机会。
     reanchorPageStarts()
@@ -2079,7 +2081,7 @@ async function init(): Promise<void> {
     // diagram before the save dialog opens.
     const style = readDocxStyle()
     // HTML 块先截成图片；之后的公式扫描基于替换过的文本，偏移量才不会错位。
-    const html = await markdownWithHtmlImages(getContent(), `#${style.text}`)
+    const html = await markdownWithHtmlImages(getContent(), `#${style.text}`, currentFileUrl)
     const math = await markdownWithMathImages(html.content, isChinese(), `#${style.text}`)
     const payload = await markdownForWord(math.content, isChinese(), diagramPrintPalette(style))
     await api.exportDOCX({
