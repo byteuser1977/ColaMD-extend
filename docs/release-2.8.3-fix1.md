@@ -1,6 +1,8 @@
-# ColaMD Extend v2.8.3 版本说明
+# ColaMD Extend v2.8.3-fix1 版本说明
 
-本文件记录 `2.8.3` 的代码改动、验证结果与发布注意事项。本版合入上游 v2.8.3（列表一级顶格、折行悬挂 0px 对齐、逐行选区绘制、标签页默认宽度加倍），并带上扩展版自己的图片与导出修复：HTML 块/行内 `<img>` 的相对路径按文档目录解析，Word 导出同样解析后再截图，PDF 与幻灯片 PDF 打印前等待图片加载完成。
+本文件记录 `2.8.3-fix1` 的代码改动、验证结果与发布注意事项。内容对应上游 v2.8.3（列表一级顶格、折行悬挂 0px 对齐、逐行选区绘制、标签页默认宽度加倍），并带上扩展版自己的图片与导出修复：HTML 块/行内 `<img>` 的相对路径按文档目录解析，Word 导出同样解析后再截图，PDF 与幻灯片 PDF 打印前等待图片加载完成。
+
+npm 上的 `2.8.3` 已于 2026-11-27 发布并标记废弃（`Deprecated: please use version 2.8.1 instead.`），版本号不可覆盖；本版以 `2.8.3-fix1` 发布。
 
 ## 上游 v2.8.3 改动
 
@@ -54,9 +56,10 @@
 
 ## 版本同步
 
-- `package.json` / `package-lock.json`：`2.8.3`（扩展版包名 `@bytechain.cn/colamd`、files/exports/bin 等发布字段保持不变）
-- `resources/demo/changelog.md`：v2.8.3 段落（上游条目 + 扩展版图片与导出修复说明）
-- `README.md` / `README_CN.md`：v2.8.3 条目；「基于上游」版本号与徽章更新为 `2.8.3`
+- `package.json` / `package-lock.json`：`2.8.3-fix1`（扩展版包名 `@bytechain.cn/colamd`、files/exports/bin 等发布字段保持不变）
+- `themes/contract.json`：`contractVersion` 同步为 `2.8.3-fix1`（`verify:theme-contract` 要求与 `package.json` 版本一致）
+- `resources/demo/changelog.md`：v2.8.3-fix1 段落（上游条目 + 扩展版图片与导出修复说明）
+- `README.md` / `README_CN.md`：v2.8.3-fix1 条目；「基于上游」版本号与徽章仍为上游 `2.8.3`
 - `docs/word-export.md`：`markdownWithHtmlImages` 调用示例与 HTML 块图片解析规则
 - `docs/editor-architecture.md`：图片相对路径解析时机与打印前等待图片
 
@@ -71,7 +74,7 @@
 - `src/renderer/main.ts`（Word 导出传文档基准、打印前等待图片）
 - `src/renderer/editor/core.ts`、`src/renderer/editor/editor.ts`（逐行选区与三击选行）
 - `src/renderer/editor/live-preview.ts`、`src/renderer/themes/editor-preview.css`、`src/renderer/themes/base.css`（上游列表版式与标签宽度）
-- `resources/demo/changelog.md`、`README.md`、`README_CN.md`、`docs/word-export.md`、`docs/editor-architecture.md`、`package.json`、`package-lock.json`
+- `resources/demo/changelog.md`、`README.md`、`README_CN.md`、`docs/word-export.md`、`docs/editor-architecture.md`、`package.json`、`package-lock.json`、`themes/contract.json`
 
 新增：
 
@@ -81,5 +84,6 @@
 ## 发布注意
 
 - `main` 保持上游镜像（仅 `.gitignore` 一处本地差异），扩展开发在 `extend/2.x`；本版合并提交为 `a650dc9`（Merge branch 'main' into extend/2.x）。
+- 发布命令使用 `npm publish --tag fix`（沿用 `2.7.13-fix1` 的做法），`latest` 保持指向 `2.8.2`；如需把 fix1 设为默认安装版本，再执行 `npm dist-tag add @bytechain.cn/colamd@2.8.3-fix1 latest`。
 - `docs/social/v2.8.3.md` 为上游发布文案，链接指向上游 Release；扩展版发布时按 `byteuser1977/ColaMD-extend` 的 Release 地址改写。
 - 发布前在 CI 或可用环境补跑 `verify:docx`、`verify:export-pdf`、`verify:slides-export`、`verify:image-export`，覆盖 HTML 块图片与长文档图片导出。
