@@ -9,6 +9,8 @@
      - 标题后的第一段自动当导语；想省掉导语就紧接列表。
      - 卡片类版式（kpi / steps / matrix）的列表一项只写一行。
      - 不写 slide 块的页自动走文章版式；Mermaid / SVG / 图片页用 figure。
+     - 章节隔页用 chapter（# 标题）、大字主张用 statement（## 一句话）、
+       单条数字用 stat、整页表格用 table。
      - 自定义主题：在 ~/.colamd/themes/*.css 里写
        body.theme-custom { --slide-title-font: ...;
                            --slide-cover-title-size: 5.4em;

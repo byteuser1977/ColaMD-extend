@@ -21,7 +21,7 @@ chapter: 开场
 
 # 幻灯片版式
 
-## 十一种版式，一页一句话
+## 十五种版式，一页一句话
 
 标题放大，副标题压淡，标题后第一段自动成为导语。
 
@@ -218,6 +218,54 @@ body.presenting .cm-md-page-start {
 
 ---
 
+<!-- slide: chapter
+kicker: Act IV · 新四式
+label: 幻灯片版式系统
+chapter: Act IV · 新四式
+-->
+
+# 新四式
+
+---
+
+<!-- slide: statement
+kicker: Statement
+label: 一句话主张
+chapter: Act IV · 新四式
+-->
+
+## 一页只讲一句话，观众才记得住。
+
+---
+
+<!-- slide: stat
+kicker: Stat
+label: 一个数字
+chapter: Act IV · 新四式
+-->
+
+## 两年，三倍
+
+- **3.2×** 营收增长
+
+---
+
+<!-- slide: table
+kicker: Table
+label: 整页表格
+chapter: Act IV · 新四式
+-->
+
+## 关键指标
+
+| 指标 | 2025 | 2026 |
+| --- | --- | --- |
+| 营收 | 120 | 180 |
+| 毛利率 | 48% | 55% |
+| 客户数 | 32 | 57 |
+
+---
+
 <!-- slide: quote
 kicker: Key Takeaway
 label: 核心判断
@@ -244,4 +292,4 @@ chapter: Act III · 收束
 
 ---
 
-这就是全部十一种版式；不写 slide 块的页会自动走默认文章版式。自定义主题可以覆盖任何一页的任何细节：版式类名（`cm-md-slide-*`）、页角色（`cm-md-page-title`、`cm-md-page-lead`）与 Markdown 结构（标题、列表、引用）就是全部的约定。
+这就是全部十五种版式；不写 slide 块的页会自动走默认文章版式。自定义主题可以覆盖任何一页的任何细节：版式类名（`cm-md-slide-*`）、页角色（`cm-md-page-title`、`cm-md-page-lead`）与 Markdown 结构（标题、列表、引用）就是全部的约定。
