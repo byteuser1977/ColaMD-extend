@@ -47,6 +47,7 @@
     "url": "https://github.com/byteuser1977/ColaMD-extend.git"
   },
   "scripts": {
+    "prepare": "node scripts/apply-patches.mjs",
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "build:lib": "vite build --config vite.lib.config.ts",
@@ -111,9 +112,9 @@
   "devDependencies": {
     "@capacitor/cli": "^8.6.2",
     "@types/katex": "^0.16.8",
-    "app-builder-lib": "^26.18.1",
+    "app-builder-lib": "^25.1.8",
     "electron": "^44.3.0",
-    "electron-builder": "^26.18.1",
+    "electron-builder": "^25.1.8",
     "electron-vite": "^3.0.0",
     "patch-package": "^8.0.1",
     "typescript": "^5.7.0",
