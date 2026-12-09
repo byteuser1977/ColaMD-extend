@@ -510,21 +510,22 @@ body.slides-printing .cm-md-li {
 
 /* 容器级版式（整页 flex 居中或分栏）里，指令行改成真正不占位（display:none）：
  * 放映的安全区写在 .cm-content 容器上（见全出血那条后面），flex 居中的页
- * （cover/closing）内容整体居中，间隔自然比安全区大；two-col 分栏页从安全区
- * 下方开始，两栏顶齐。section（2026-11-27 定）与 agenda/kpi 等内容页一样
- * 顶部对齐，指令行走通用放映规则压成零盒，不再有 page-start 行级内距。 */
+ * （cover/section/closing）内容整体居中，间隔自然比安全区大；two-col 分栏页
+ * 从安全区下方开始，两栏顶齐。 */
 body.presenting #editor[data-slide-layout='cover'] .cm-md-slide-directive,
+body.presenting #editor[data-slide-layout='section'] .cm-md-slide-directive,
 body.presenting #editor[data-slide-layout='closing'] .cm-md-slide-directive,
 body.presenting #editor[data-slide-layout='two-col'] .cm-md-slide-directive {
   display: none;
 }
 
-/* 导出是流式分纸、没有容器级的 flex 居中，封面/收束的整页居中由
+/* 导出是流式分纸、没有容器级的 flex 居中，封面/章节/收束的整页居中由
  * slides-export.ts 在页前撑空白完成（spacer），页首安全区在这里归零——否则
  * 那截 padding 会叠在 spacer 之上，内容被推得偏下。双栏页不居中，保留安全区。
  * 带 #editor：页首常常就是指令行，它同时命中上面那条「指令行承担安全区」的
  * 规则，两条同为 !important、特异性相同时本文件靠后的这一条才压得住。 */
 body.slides-printing #editor .cm-md-slide-cover.cm-md-page-start,
+body.slides-printing #editor .cm-md-slide-section.cm-md-page-start,
 body.slides-printing #editor .cm-md-slide-closing.cm-md-page-start {
   padding-top: 0 !important;
 }
@@ -588,9 +589,17 @@ body.slides-printing .cm-md-slide-cover.cm-md-page-lead {
 
 /* ════ section · 章节陈述（dsh-ppt: section.statement）════
  *
- * 约定：一个 h1（或 h2）作章节判断，标题后一段一句说明。原来是整页 flex
- * 垂直居中，2026-11-27 起与 agenda/kpi 等内容页一致改为顶部对齐：
- * 页顶安全区由 page-start 统一承担，不再有自己的容器级布局。 */
+ * 约定：一个 h1（或 h2）作章节判断，标题后一段一句说明，剩下的交给留白。
+ * 章节页是「翻到新一章」的停顿，内容整页垂直居中，与封面、收束同一做法：
+ * .cm-content 本身撑满一屏，居中只能靠容器级 flex（2026-11-27 一度改成顶部
+ * 对齐，2026-12-09 按参考稿恢复）。 */
+body.presenting #editor[data-slide-layout='section'] .cm-content {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 92vh;
+}
+
 body.presenting #editor[data-slide-layout='section'] .cm-md-page-title {
   font-size: var(--slide-section-title-size, 5.2em);
   line-height: 1.02;
