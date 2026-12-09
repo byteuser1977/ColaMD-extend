@@ -10,9 +10,11 @@
 // 纸面是 1920×1080 的设计空间，字号、边距、行高全部取 slides.css 的同一份令牌
 // （正文 25.92px、左右边距 115.2px）。导出不再自带一套字号。
 //
-// 它不动编辑器的 DOM。每页的第一行带 `break-before: page`，内容一律从页顶安全区开始、
-// 不垂直居中。装不下的页用 `zoom` 整页等比缩放压回一页：zoom 是唯一能把一整页
-// 连字号带内距一起缩小的布局手段（改 font-size 会和标题自己的字号规则打架）。
+// 它不动编辑器的 DOM。每页的第一行带 `break-before: page`。放映时 `.cm-scroller`
+// 是 flex 居中容器，每一页的内容块在窗口里垂直居中；纸面要保持同一观感，所以每页
+// 上方补（纸高 − 内容高）/2 的空白（见 applySheet 的 spacers）。装不下的页用 `zoom`
+// 整页等比缩放压回一页：zoom 是唯一能把一整页连字号带内距一起缩小的布局手段
+// （改 font-size 会和标题自己的字号规则打架）。
 
 import { PAGE_CLASS_PREFIX, PAGE_START_CLASS } from './editor/live-preview'
 import { deckPages, tagBlockWidgets } from './slideshow'
@@ -233,16 +235,6 @@ type PagePlan = {
   lines: HTMLElement[]
   used: number
   zoom: number
-  /** 放映里这一版式是整页垂直居中的（cover/closing），导出也要居中。 */
-  centered: boolean
-}
-
-/** 放映里 justify-content:center 的版式（slides.css 的容器级规则）。
- *  section 2026-11-27 起改为顶部对齐，与普通页同待遇。 */
-const CENTERED_LAYOUTS = ['cm-md-slide-cover', 'cm-md-slide-closing']
-
-function isCenteredLayout(first: HTMLElement): boolean {
-  return CENTERED_LAYOUTS.some((cls) => first.classList.contains(cls))
 }
 
 /**
@@ -254,7 +246,7 @@ function isCenteredLayout(first: HTMLElement): boolean {
 function measurePage(
   root: HTMLElement,
   page: number,
-): { lines: HTMLElement[]; used: number; centered: boolean } | null {
+): { lines: HTMLElement[]; used: number } | null {
   const first = root.querySelector(`.${PAGE_CLASS_PREFIX}${page}.${PAGE_START_CLASS}`) as HTMLElement | null
   const lines = Array.from(root.children).filter(
     (line) => pageOfLine(line) === page && !line.classList.contains('cm-md-hr'),
@@ -264,15 +256,16 @@ function measurePage(
   const ownMargin = parseFloat(getComputedStyle(first).marginTop)
   const owned = last.getBoundingClientRect().bottom - first.getBoundingClientRect().top
   const used = owned + (Number.isFinite(ownMargin) ? ownMargin : 0)
-  return { lines, used, centered: isCenteredLayout(first) }
+  return { lines, used }
 }
 
 /**
  * 把纸面规则写出来。
  *
  * 每页第一行带 `break-before: page`，装不下的页带 `zoom`。`spacers` 是每页上方要
- * 撑的空白：只给 cover/section/closing 这类放映里整页垂直居中的版式撑，普通页
- * 一律从页顶安全区开始。量页高的时候不给它，给了页就变高了。
+ * 撑的空白：放映时 `.cm-scroller` 把所有版式的内容块整体垂直居中，纸面按同一规则
+ * 给每页撑（纸高 − 内容高）/2 的空白，section / kpi 这类留白大的页才不会在纸上
+ * 贴顶。量页高的时候不给它，给了页就变高了。
  */
 function applySheet(
   sheet: HTMLStyleElement,
@@ -349,7 +342,7 @@ export async function enterPrintLayout(): Promise<SlidesSheet | false> {
   const plans: PagePlan[] = []
   for (const page of deck) {
     const measured = measurePage(root, page)
-    if (measured) plans.push({ page, lines: measured.lines, used: measured.used, zoom: 1, centered: measured.centered })
+    if (measured) plans.push({ page, lines: measured.lines, used: measured.used, zoom: 1 })
   }
 
   // 装不下的页整页等比缩放：先按高度差估一个系数，量一次再按量的结果修一次。
@@ -372,11 +365,11 @@ export async function enterPrintLayout(): Promise<SlidesSheet | false> {
     }
   }
 
-  // 只给放映里整页垂直居中的版式（cover/closing）撑空白居中；普通页（含 section）
-  // 从页顶安全区开始，顶部对齐。
+  // 每页内容块整体垂直居中，与放映时 `.cm-scroller` 的 safe center 同一观感：
+  // 上方补（纸高 − 内容高）/2 的空白。section / kpi 这类留白大的版式不会贴顶，
+  // 内容撑满纸面的页本来就没什么余量，补 0。
   const spacers = new Map<number, number>()
   for (const plan of plans) {
-    if (!plan.centered) continue
     const above = Math.max(0, Math.floor((target - plan.used) / 2))
     if (above > 0) spacers.set(plan.page, above)
   }
