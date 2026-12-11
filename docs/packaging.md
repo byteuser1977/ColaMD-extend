@@ -1,8 +1,8 @@
 # Packaging Notes
 
-本地打包的实测记录与规矩。结论来自 2026-09-12 的一次本地验证打包（macOS 26.6、arm64、electron-builder 26.16.1）。
+本地打包操作规矩。打包配置契约（排除 `node_modules`、裁剪 `electronLanguages`、分架构打包、NSIS 命名无空格）写在 `electron-builder.yml` 注释中，并由 `scripts/check-invariants.mjs` 强制检查。
 
-## 包体积
+## 本地验证规矩
 
 按 PR #82 的配置（2026-09-13 合入），本地实测：
 
