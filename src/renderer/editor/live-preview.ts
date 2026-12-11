@@ -33,6 +33,7 @@ import { renderMermaid, attachDiagramZoom, detachDiagramZoom, isDiagramZoomed } 
 import { sanitizeHTML, cleanStyle } from './html-sanitize'
 import { footnoteDefinitions, footnoteNumbers, FOOTNOTE_REF_RE } from './footnotes'
 import { isChinese } from '../ui-language'
+import { unescapeTablePipes } from '../../shared/markdown-tables'
 
 /** 给区间加样式类，不隐藏任何字符。 */
 const MARK = Decoration.mark.bind(Decoration)
@@ -341,9 +342,24 @@ export const documentFileUrlField = StateField.define<string | null>({
   },
 })
 
+/**
+ * 外壳可以接管图片地址的解析：例如宿主用自定义 scheme 托管磁盘图片（`file://` 在
+ * 那里加载不了），或者相对路径解析后还要带上访问令牌。收到的是去掉尖括号的原始地址
+ * 和当前文档的 fileUrl；返回 null 表示不接管，按默认规则解析。只影响画到屏幕上的
+ * 地址，文件里写的那串路径不动。在创建编辑器或载入文档之前设置。
+ */
+export type ImageUrlResolver = (src: string, base: string | null) => string | null
+let imageUrlResolver: ImageUrlResolver | null = null
+
+export function setImageUrlResolver(resolver: ImageUrlResolver | null): void {
+  imageUrlResolver = resolver
+}
+
 /** 把文件里的图片地址解析成浏览器能加载的地址。 */
 function resolveImageSrc(raw: string, base: string | null): string {
   const value = raw.trim().replace(/^<|>$/g, '')
+  const custom = imageUrlResolver?.(value, base)
+  if (custom != null) return custom
   if (/^(?:https?:|file:|data:|blob:)/i.test(value)) return value
   if (!base) return value
   try {
@@ -726,7 +742,8 @@ function scanDocumentMath(text: string, excluded: Excluded[], tables: Excluded[]
     if (!/[$\\]/.test(slice)) continue
     const inner = scanMath(slice, sliceExcluded(excluded, cell.from, cell.to))
     for (const r of inner) {
-      out.push({ from: cell.from + r.from, to: cell.from + r.to, code: r.code, block: false })
+      // 格内的 `\|` 是表格层的转义，交给 KaTeX 前按 GFM 还原，否则会画成 ‖。
+      out.push({ from: cell.from + r.from, to: cell.from + r.to, code: unescapeTablePipes(r.code), block: false })
     }
   }
   out.sort((a, b) => a.from - b.from)
@@ -1130,7 +1147,9 @@ function collectHTML(
     }
     let parent = node.node.parent
     while (parent && parent.name !== 'TableCell') parent = parent.parent
-    const source = state.doc.sliceString(node.from, node.to)
+    // 格子里属性值中的 `|` 写成了 `\|` 才不分格，画之前按 GFM 还原（见 unescapeTablePipes）。
+    const raw = state.doc.sliceString(node.from, node.to)
+    const source = parent ? unescapeTablePipes(raw) : raw
     const widget = parent && /^<br\s*\/?\s*>$/i.test(source) ? TableBreakWidget : HTMLWidget
     ranges.push({
       from: node.from,

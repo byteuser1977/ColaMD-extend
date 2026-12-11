@@ -5,8 +5,9 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 function read(relPath) {
   return fs.readFileSync(path.join(ROOT, relPath), 'utf8')
@@ -53,6 +54,18 @@ check('网页体验版 src/web/ 不引用 electronAPI', () => {
   for (const file of files) {
     const text = read(file)
     assert.ok(!/\belectronAPI\b/.test(text), `${file} must not reference electronAPI`)
+  }
+})
+
+// 2（续）编辑器核心被网页体验版原样复用，那里没有 electronAPI：核心里的调用一律可选链（vite.web.config.ts）
+check('编辑器核心 src/renderer/editor/ 对 electronAPI 只做可选调用', () => {
+  const files = listFiles('src/renderer/editor', (f) => /\.(ts|tsx)$/.test(f))
+  assert.ok(files.length > 0, 'src/renderer/editor/ should contain source files')
+  for (const file of files) {
+    for (const [index, line] of read(file).split('\n').entries()) {
+      const unguarded = /\belectronAPI\.(?!\?)/.test(line) || /\belectronAPI\?\.\w+\(/.test(line)
+      assert.ok(!unguarded, `${file}:${index + 1} must call electronAPI as electronAPI?.method?.()`)
+    }
   }
 })
 
