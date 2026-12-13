@@ -27,9 +27,9 @@ Word 没有 CSS，也看不懂 Markdown。所以整条链路分两段：
 | 文件 | 职责 |
 |---|---|
 | `src/renderer/editor/docx-style.ts` | 从当前主题的计算样式读出颜色/字体/字号，打包成 `DocxStyle` |
-| `src/renderer/editor/html-export.ts` | 找出 HTML 块，消毒后按当前文档 URL 解析块内 `<img>` 的相对路径，再送截图，把原文替换成 `![HTML](colamd-html-N.png)` |
-| `src/renderer/editor/math-export.ts` | 找出 `$…$` / `$$…$$`，KaTeX 渲染后送截图，替换成 `![公式](colamd-math-…-N.png)` |
-| `src/renderer/editor/mermaid-export.ts` | `markdownForWord()`：Pele 围栏画成 PNG，替换成 `![示意图](colamd-diagram-N.png)` |
+| `src/renderer/editor/html-export.ts` | 找出 HTML 块，消毒后按当前文档 URL 解析块内 `<img>` 的相对路径，再送截图，把原文替换成指向 `colamd-html-N.png` 的图片引用 |
+| `src/renderer/editor/math-export.ts` | 找出 `$…$` / `$$…$$`，KaTeX 渲染后送截图，替换成指向 `colamd-math-…-N.png` 的图片引用 |
+| `src/renderer/editor/mermaid-export.ts` | `markdownForWord()`：Pele 围栏画成 PNG，替换成指向 `colamd-diagram-N.png` 的图片引用 |
 | `src/main/docx-export.ts` | Markdown → docx 的全部映射规则 |
 | `src/main/math-export.ts` | 截图窗口（相机），同时服务公式与 HTML 块 |
 | `src/main/index.ts` | `export-docx` IPC：存盘对话框、组装参数、写文件 |

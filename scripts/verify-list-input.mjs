@@ -18,7 +18,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { assertBuildFresh } from './build-freshness.mjs'
-import { stopVerifyApp, verifyWorkdir, waitForDebugPort } from './verify-workdir.mjs'
+import { ELECTRON_BIN, stopVerifyApp, verifyWorkdir, waitForDebugPort } from './verify-workdir.mjs'
 
 assertBuildFresh()
 const { dir: WORK, udd } = verifyWorkdir('list-input')
@@ -219,7 +219,7 @@ const scenarios = [
 
 async function main() {
   writeFileSync(join(WORK, 'list.md'), '占位\n', 'utf8')
-  const child = spawn('npx', ['electron', 'scripts/offscreen-window.cjs', join(WORK, 'list.md'),
+  const child = spawn(ELECTRON_BIN, ['scripts/offscreen-window.cjs', join(WORK, 'list.md'),
     `--user-data-dir=${udd}`, '--remote-debugging-port=0'
   ], { cwd: join(import.meta.dirname, '..'), stdio: 'ignore', detached: true })
 

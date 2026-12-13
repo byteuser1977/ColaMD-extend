@@ -8,10 +8,12 @@
 // profile 不能所有脚本共用一份：localStorage 里存着主题、列宽这些偏好，串起来会让
 // 「换个脚本跑就换了初始状态」的假红。所以是每个脚本一份，而不是全仓一份。
 import { mkdirSync, rmSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, sep } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
+import { setTimeout as pause } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
@@ -91,4 +93,29 @@ export function verifyWorkdir(name) {
   // 主 profile 叫 udd-main 而不是 udd：按标记杀进程是子串匹配，`udd` 会连
   // `udd-cheatsheet` 一起命中。verify:features 同时开两扇窗口，那样会误杀。
   return { dir, udd: join(dir, 'udd-main') }
+}
+
+/**
+ * 等 Electron 把调试端口写进 profile。
+ *
+ * 调试监听器自己绑定端口 0，实际端口由 Chromium 落盘到 profile 里的
+ * `DevToolsActivePort`（渲染进程）或 `InspectorPort`（主进程）。读已绑定的地址，
+ * 不在两次 bind 中间抢固定端口。
+ */
+export async function waitForDebugPort(profile, child, kind = 'renderer') {
+  const file = join(profile, kind === 'main' ? 'InspectorPort' : 'DevToolsActivePort')
+  const deadline = Date.now() + 30000
+  while (Date.now() < deadline) {
+    const portText = await readFile(file, 'utf8').catch(error => {
+      if (error.code !== 'ENOENT') throw error
+      return ''
+    })
+    const port = Number(portText.split('\n', 1)[0])
+    if (Number.isInteger(port) && port > 0 && port <= 65535) return port
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error(`Electron 在调试端口就绪前退出：${child.exitCode ?? child.signalCode}`)
+    }
+    await pause(50)
+  }
+  throw new Error(`等不到 Electron 调试端口：${file}`)
 }

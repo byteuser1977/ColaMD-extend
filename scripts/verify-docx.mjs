@@ -155,7 +155,7 @@ check('以段落开头的项仍和符号同一行', !!paragraphItem && paragraph
 // 6. 表头：首行标为 Word 标题行（跨页重复）并加粗，数据行不加粗
 const tablePath = join(WORK, 'table.docx')
 writeFileSync(tablePath, await markdownToDocx({ content: '| 表头甲 | `代码头` | ![图标](x.png) |\n|---|---|---|\n| 格一 | 格二 | 格三 |\n', sourcePath: null }))
-const tableXml = execFileSync('unzip', ['-p', tablePath, 'word/document.xml']).toString('utf8')
+const tableXml = readDocxDocumentXml(tablePath)
 const rows = tableXml.match(/<w:tr>(?:(?!<\/w:tr>).)*<\/w:tr>/gs) ?? []
 const [headerRow = '', dataRow = ''] = rows
 // 每段文字所在的 run 是否加粗：表头里普通字、行内代码、图片替代文字都要加粗。

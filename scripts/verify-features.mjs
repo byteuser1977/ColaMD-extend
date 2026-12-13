@@ -1270,7 +1270,7 @@ async function checkTyping() {
   const source = join(WORK, 'typing.md')
   writeFileSync(source, '')
   const port = 9995 + Math.floor(Math.random() * 4)
-  const child = spawn('npx', ['electron', 'scripts/offscreen-window.cjs', source,
+  const child = spawn(ELECTRON_BIN, ['scripts/offscreen-window.cjs', source,
     `--user-data-dir=${join(WORK, 'udd-typing')}`, `--remote-debugging-port=${port}`
   ], { cwd: APP, stdio: 'ignore', detached: true })
 

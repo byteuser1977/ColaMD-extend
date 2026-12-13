@@ -157,7 +157,7 @@ flowchart LR
 图片用普通 Markdown 即可：
 
 ```markdown
-![系统架构](./assets/architecture.png)
+![示例图片](./images/rendering-zh.png)
 ```
 
 图表和图片都按正文宽度的 70% 居中显示；放映与导出同一档，最高 66vh。标题与普通内容页同档，不再缩成小注。

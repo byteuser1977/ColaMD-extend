@@ -6,8 +6,8 @@
 // 字体与 CSS；这里复用 2.7.7 导出图片的那套「隐藏窗口当相机」（main/math-export.ts）。
 
 import katex from 'katex'
-import { markdownLanguage } from '@codemirror/lang-markdown'
 import { excludedRanges, scanMath } from './math-scan'
+import { markdownParser } from './state'
 
 export interface MathExportResult {
   content: string
@@ -56,7 +56,7 @@ export async function markdownWithMathImages(
 
   // 用 Markdown 解析器现解析这份文本：HTML 块可能已经被上一层替换掉，
   // 编辑器里的旧语法树对不上新的偏移量。
-  const ranges = scanMath(markdown, excludedRanges(markdown, markdownLanguage.parser.parse(markdown)))
+  const ranges = scanMath(markdown, excludedRanges(markdown, markdownParser.parse(markdown)))
   if (ranges.length === 0) return { content: markdown, ...EMPTY }
 
   // 渲染不了的公式保持原文；一条坏公式不该让整篇文档丢掉公式之外的东西。

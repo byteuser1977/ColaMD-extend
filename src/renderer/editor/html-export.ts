@@ -5,8 +5,8 @@
 // 文档的样式（`.colamd-document`）排版，再整块截成 PNG。截图失败时保留源码文本，
 // 与公式、Mermaid 的降级规则一致。
 
-import { markdownLanguage } from '@codemirror/lang-markdown'
 import { sanitizeHTML } from './html-sanitize'
+import { markdownParser } from './state'
 import { resolveImageSrc } from './live-preview'
 import { wordExportStyles, type MathExportResult } from './math-export'
 
@@ -24,7 +24,7 @@ export async function markdownWithHtmlImages(
   if (!api?.renderHtmlImages) return { content: markdown, ...EMPTY }
 
   const ranges: Array<{ from: number; to: number }> = []
-  markdownLanguage.parser.parse(markdown).iterate({
+  markdownParser.parse(markdown).iterate({
     enter: (node) => {
       if (node.name === 'HTMLBlock') ranges.push({ from: node.from, to: node.to })
     },
