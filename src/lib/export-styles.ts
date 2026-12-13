@@ -9,6 +9,7 @@
 //      只留下语义结构，把值放到 :root 才能让 .colamd-document 和 mermaid SVG 都解析
 //      得到（SVG 里的 var(--pele-*) 就是靠这一条离线生效的）。
 import { THEME_CONTRACT } from './contract'
+import { exportDocumentFontCSS, exportHeadingFontCSS } from '../renderer/editor/font-settings'
 
 type GroupRule = CSSRule & {
   cssRules: CSSRuleList
@@ -117,7 +118,9 @@ export function collectExportStyles(): string {
     stripVariables(sheet.cssRules, (index) => sheet.deleteRule(index))
     const declarations = rootDeclarations()
     if (declarations) sheet.insertRule(`:root { ${declarations} }`, 0)
-    return Array.from(sheet.cssRules).map((rule) => rule.cssText).join('\n')
+    const rules = Array.from(sheet.cssRules).map((rule) => rule.cssText).join('\n')
+    // 与桌面导出同一份字体快照：body 内联变量 + 自定义字体族 + 预览标题字体。
+    return [rules, exportDocumentFontCSS(), exportHeadingFontCSS()].filter(Boolean).join('\n')
   } finally {
     parsed.remove()
   }

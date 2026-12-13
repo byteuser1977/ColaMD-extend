@@ -13,7 +13,7 @@ import { enterPaperLayout, exitPaperLayout, waitForImages } from './print-layout
 import { SearchPanel } from './editor/search-panel'
 import { applyTheme, loadSavedTheme, onThemeChange } from './themes/theme-manager'
 import { setUiLanguage, isChinese, type UiLanguage } from './ui-language'
-import { applyEditorFont, clearEditorFont, loadSavedEditorFont, onEditorFontChange, resetEditorFontSize, showFontSettingsModal, stepEditorFontSize } from './editor/font-settings'
+import { applyEditorFont, clearEditorFont, exportDocumentFontCSS, exportHeadingFontCSS, loadSavedEditorFont, onEditorFontChange, resetEditorFontSize, showFontSettingsModal, stepEditorFontSize } from './editor/font-settings'
 import './themes/base.css'
 import './themes/premium.css'
 import './themes/editor-preview.css'
@@ -1728,6 +1728,12 @@ function getExportSnapshot(content: string): {
       // Ignore stylesheets that the browser marks as inaccessible.
     }
   }
+  // 用户字体与字号是 <body> 的内联变量，样式表序列化带不走；不补这一段，导出文档
+  // 会退回主题/默认字号，和预览的排版对不上（见 exportDocumentFontCSS）。
+  styles += exportDocumentFontCSS()
+  // 标题在预览态可能继承正文 sans 字体，而文档态被主题声明成 serif；带上预览的实际
+  // 标题字体，避免导出后标题换脸（见 exportHeadingFontCSS）。
+  styles += exportHeadingFontCSS()
   const editorRoot = document.querySelector<HTMLElement>('#editor .cm-content')
   // 导出交出去的是屏幕上这份 DOM：放大状态会跟着出去（纸上只剩图的一角），那排缩放按钮
   // 也会被一起画上去。序列化的这会儿还原视口、藏掉控件，完事立刻恢复（见 withDiagramZoomPaused）。
@@ -1897,15 +1903,41 @@ async function init(): Promise<void> {
   // 主题和字体设置只换 body 上的类和样式，编辑器察觉不到字宽变了，要外壳告诉它
   onThemeChange(remeasureEditor)
   onEditorFontChange(remeasureEditor)
+  // 主题文件是外部可编辑的：应用启动时只读一次，之后菜单选择才会重读。用户在编辑器
+  // 之外改了 pink-script-dark.css 再切回来，预览仍会停在旧 CSS（例如标题从 serif
+  // 变回 sans）。这里记录当前主题与已应用的 CSS，窗口重新获得焦点时对比磁盘文件，
+  // 只在内容确实变化时重应用，避免每次聚焦都重建样式与重排编辑器。
+  let activeTheme = ''
+  let activeCustomCSS = ''
+  let themeReloadInFlight = false
+  const setTheme = (name: string, css?: string): void => {
+    activeTheme = name
+    if (css !== undefined) activeCustomCSS = css
+    else if (!name.startsWith('custom:')) activeCustomCSS = ''
+    applyTheme(name, css)
+  }
+  const reloadActiveCustomTheme = async (): Promise<void> => {
+    if (!activeTheme.startsWith('custom:') || themeReloadInFlight) return
+    themeReloadInFlight = true
+    try {
+      const css = await api.loadThemeCSS(activeTheme.slice(7))
+      if (!css || css === activeCustomCSS) return
+      activeCustomCSS = css
+      applyTheme(activeTheme, css)
+    } finally {
+      themeReloadInFlight = false
+    }
+  }
   const savedTheme = loadSavedTheme()
   if (savedTheme.startsWith('custom:')) {
     // Load before applying: a newly opened window must not briefly paint the
     // custom class without its stylesheet. Missing files self-heal to elegant.
     const css = await api.loadThemeCSS(savedTheme.slice(7))
-    applyTheme(css ? savedTheme : 'elegant', css ?? undefined)
+    setTheme(css ? savedTheme : 'elegant', css ?? undefined)
   } else {
-    applyTheme(savedTheme)
+    setTheme(savedTheme)
   }
+  window.addEventListener('focus', () => { void reloadActiveCustomTheme() })
   applyEditorFont(loadSavedEditorFont())
 
   const searchPanel = new SearchPanel()
@@ -2133,7 +2165,7 @@ async function init(): Promise<void> {
     scheduleOutlineUpdate()
   })
 
-  api.onSetTheme((theme) => applyTheme(theme))
+  api.onSetTheme((theme) => setTheme(theme))
 
   // The View menu's two choices land here. Nothing else follows the panel: the
   // side is a preference of the renderer's, like the panel's width.
@@ -2176,12 +2208,12 @@ async function init(): Promise<void> {
   api.onEditorFontChanged((prefs) => applyEditorFont(prefs.family || prefs.size ? prefs : null))
   api.onSetCustomCSS((css) => {
     const theme = loadSavedTheme()
-    applyTheme(theme, css)
+    setTheme(theme, css)
   })
 
   api.onMenuImportTheme(async () => {
     const result = await api.loadCustomTheme()
-    if (result) applyTheme(`custom:${result.name}`, result.css)
+    if (result) setTheme(`custom:${result.name}`, result.css)
   })
 
   // --- Auto update banner (weak, non-blocking) ---

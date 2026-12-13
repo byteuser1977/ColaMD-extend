@@ -58,6 +58,65 @@ export function applyEditorFont(prefs: EditorFontPrefs | null): void {
   fontListeners.forEach(listener => listener())
 }
 
+/**
+ * 导出文档的字体快照。
+ *
+ * 预览的正文排版挂在 `.cm-content` 上：字号取自 `--editor-font-size`，用户另选字体时
+ * 再挂 `has-custom-font` + `--editor-font`。这两个变量是 `<body>` 的内联样式，而导出
+ * 只序列化 `document.styleSheets`，内联变量会丢：自定义主题的 `.colamd-document`
+ * 依赖 `var(--editor-font-size)` 时就会退回主题里的 16px（本机设置为 15px），
+ * 与预览的字号、以及按 em 缩放的各级标题全部对不上。
+ *
+ * 这里只补两段等价声明，不改任何主题 CSS：
+ *   1. 把 body 的内联变量原样带进导出文档；
+ *   2. 用户选了字体时，把预览的 `body.has-custom-font .cm-content` 字体族规则
+ *      映射到导出的 `.colamd-document` 上（标题/代码等有更高选择器，不受影响）。
+ */
+export function exportDocumentFontCSS(): string {
+  const rules: string[] = []
+  const body = document.body
+  const declarations: string[] = []
+  for (let index = 0; index < body.style.length; index++) {
+    const name = body.style.item(index)
+    if (!name.startsWith('--')) continue
+    const value = body.style.getPropertyValue(name).trim()
+    if (value) declarations.push(`${name}: ${value}`)
+  }
+  if (declarations.length > 0) rules.push(`body { ${declarations.join('; ')} }`)
+
+  const editorFont = body.style.getPropertyValue('--editor-font').trim()
+  if (body.classList.contains('has-custom-font') && editorFont) {
+    rules.push('body.has-custom-font .colamd-document { font-family: var(--editor-font) !important; }')
+  }
+  return rules.join('\n')
+}
+
+/**
+ * 导出文档的标题字体快照。
+ *
+ * 主题的编辑态标题（`.cm-md-atxheadingN`）通常继承正文的 sans 字体，而文档态
+ * `.colamd-document hN` 可能另外声明 serif/display 字体；导出 HTML 只保留语义标题，
+ * 于是同一篇文档在预览里是 sans、导出后变成 serif。这里从正在渲染的预览读取每一级
+ * 标题的实际字体族与字重，追加到导出样式末尾，让语义标题沿用预览的字体。
+ * 只复制字体族与字重，不动字号、行高和颜色，避免改变导出文档的版式。
+ */
+export function exportHeadingFontCSS(): string {
+  if (document.body.classList.contains('presenting')) return ''
+  const editor = document.querySelector('#editor .cm-content')
+  if (!editor) return ''
+  const rules: string[] = []
+  for (let level = 1; level <= 6; level++) {
+    const sample = editor.querySelector<HTMLElement>(`.cm-md-atxheading${level}`)
+    if (!sample) continue
+    const computed = getComputedStyle(sample)
+    const family = computed.fontFamily.trim()
+    const weight = computed.fontWeight.trim()
+    if (!family) continue
+    rules.push(`.colamd-document h${level} { font-family: ${family}; font-weight: ${weight}; }`)
+  }
+  return rules.join('\n')
+}
+
 export function persistEditorFont(prefs: EditorFontPrefs): void {
   localStorage.setItem(STORE_KEY, JSON.stringify(prefs))
   applyEditorFont(prefs)
