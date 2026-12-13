@@ -152,6 +152,7 @@ function editorExtensions(
   sourceMode: boolean,
   editable: boolean,
   onChange?: (markdown: string) => void,
+  onDocumentChange?: () => void,
 ): Extension {
   return [
     // 状态层：语言、高亮、撤销栈、缩进、快捷键（无 DOM，可进 harness）
@@ -202,11 +203,12 @@ function editorExtensions(
     tableEditing,
     tripleClickLineSelection,
     editableCompartment.of(EditorView.editable.of(editable)),
-    // 文档变化的唯一出口：把新文本交给外壳
+    // 文档变化的唯一出口：把新文本交给外壳。
+    // 只有请求完整字符串的调用方才需要展开文本树。
     EditorView.updateListener.of((update) => {
-      if (update.docChanged && onChange) {
-        onChange(update.state.doc.toString())
-      }
+      if (!update.docChanged) return
+      onChange?.(update.state.doc.toString())
+      onDocumentChange?.()
     }),
   ]
 }
@@ -216,7 +218,7 @@ export function createEditorCore(parent: HTMLElement, options: EditorOptions = {
   const editableAtStart = options.editable ?? true
 
   const view = new EditorView({
-    state: EditorState.create({ doc: options.doc ?? '', extensions: editorExtensions(false, editableAtStart, changeListener) }),
+    state: EditorState.create({ doc: options.doc ?? '', extensions: editorExtensions(false, editableAtStart, changeListener, options.onDocumentChange) }),
     parent,
   })
   // 异步画完的图会改块高，widget 拿不到 view，由这里记一份（见 live-preview 的 remeasureAfterDraw）
@@ -243,7 +245,7 @@ export function createEditorCore(parent: HTMLElement, options: EditorOptions = {
         ? EditorState.create({
             doc: text,
             selection: { anchor: bodyStart(text) },
-            extensions: editorExtensions(isSourceMode(view.state), editableAtStart, changeListener),
+            extensions: editorExtensions(isSourceMode(view.state), editableAtStart, changeListener, options.onDocumentChange),
           })
         : view.state.update({ changes: { from: 0, to: view.state.doc.length, insert: text } }).state
       view.setState(next)

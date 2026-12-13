@@ -738,10 +738,32 @@ function collectTableBounds(tree: ReturnType<typeof syntaxTree>, front: Excluded
   return { tables, cells }
 }
 
+// 语法树按起点有序，但属性区和代码可能重叠。先合并，随后按终点二分。
+function mergedExclusions(ranges: Excluded[]): Excluded[] {
+  const result: Excluded[] = []
+  for (const range of ranges) {
+    const last = result.at(-1)
+    if (last && range.from <= last.to) last.to = Math.max(last.to, range.to)
+    else result.push({ ...range })
+  }
+  return result
+}
+
+function firstOverlap(ranges: Excluded[], start: number): number {
+  let lo = 0, hi = ranges.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (ranges[mid].to <= start) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
 function sliceExcluded(excluded: Excluded[], from: number, to: number): Excluded[] {
   const out: Excluded[] = []
-  for (const e of excluded) {
-    if (e.to <= from || e.from >= to) continue
+  for (let i = firstOverlap(excluded, from); i < excluded.length; i++) {
+    const e = excluded[i]
+    if (e.from >= to) break
     out.push({ from: Math.max(e.from, from) - from, to: Math.min(e.to, to) - from })
   }
   return out
