@@ -125,6 +125,11 @@ nsis:
   artifactName: ${productName}-Setup-${version}.${ext}
   oneClick: false
   allowToChangeInstallationDirectory: true
+  # Always install per-machine. With the default (perMachine: false) the assisted
+  # installer shows the "all users / just me" page on every run and, when a
+  # per-machine copy already exists, preselects it with a "reinstall/upgrade"
+  # notice -- and picking "just me" would leave two copies side by side.
+  perMachine: true
 
 publish:
   provider: github
