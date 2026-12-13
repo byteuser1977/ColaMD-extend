@@ -449,7 +449,7 @@ function blocksHTML(nodes: Node[], ownerDepth = -1, wrapTables = false): string 
       // 当成行内片段拼接只会剩下纯文字（表格变一段「表头表头」），所以先认出整块带走。
       const widgetKind = blockWidgetKind(node)
       if (widgetKind) {
-        html += renderGroup(widgetKind, [node as HTMLElement], ownerDepth)
+        html += renderGroup(widgetKind, [node as HTMLElement], ownerDepth, false)
         index += 1
         continue
       }

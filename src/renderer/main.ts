@@ -1,4 +1,5 @@
 import { createEditor, finishEditorComposition, focusEditor, getMarkdown, getEditorView, getEditorScroller, onEditorJumpPhase, setMarkdown, setEditorEditable, getEditorState, restoreEditorState, applyMarkdownStyle, runFormatCommand, jumpToLine, jumpToHeading, setCleanExport, setDocumentFileUrl, setSourceMode, remeasureEditor, type FormatCommandId } from './editor/editor'
+import { documentStats } from './editor/statistics'
 import { diagramPrintPalette, markdownForWord } from './editor/mermaid-export'
 import { markdownWithMathImages } from './editor/math-export'
 import { markdownWithHtmlImages } from './editor/html-export'
@@ -1001,20 +1002,6 @@ function applyContent(content: string): void {
 }
 
 // --- Document statistics (top-right hover indicator) ---
-function countCharacters(content: string): number {
-  return content.replace(/\s/g, '').length
-}
-
-function countTokens(content: string): number {
-  const tokens = content.match(/[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF]|[A-Za-z]+(?:['’\\-][A-Za-z]+)*|\d+(?:[.,]\d+)*/g)
-  return tokens?.length ?? 0
-}
-
-function countParagraphs(content: string): number {
-  const normalized = content.replace(/\r\n?/g, '\n').trim()
-  return normalized ? normalized.split(/\n\s*\n+/).filter((block) => block.trim()).length : 0
-}
-
 function setToolbarTip(el: HTMLElement, label: string): void {
   el.setAttribute('aria-label', label)
   const tip = el.querySelector('.toolbar-tip')
@@ -1023,9 +1010,10 @@ function setToolbarTip(el: HTMLElement, label: string): void {
 
 function updateWordCount(content?: string): void {
   const text = content ?? getContent()
+  const { characters, tokens, paragraphs } = documentStats(text)
   setToolbarTip(wordCountEl(), isChinese()
-    ? `${countCharacters(text)} 字 · ${countTokens(text)} 词 · ${countParagraphs(text)} 段`
-    : `${countCharacters(text)} chars · ${countTokens(text)} words · ${countParagraphs(text)} paragraphs`)
+    ? `${characters} 字 · ${tokens} 词 · ${paragraphs} 段`
+    : `${characters} chars · ${tokens} words · ${paragraphs} paragraphs`)
 }
 
 // --- Reveal the current file in the OS file manager ---

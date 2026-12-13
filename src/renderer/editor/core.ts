@@ -31,6 +31,8 @@ export interface EditorOptions {
   doc?: string
   /** 文档变化时回调，参数是当前完整文本。 */
   onChange?: (markdown: string) => void
+  /** 仅需变更通知时无需拼接全文。 */
+  onDocumentChange?: () => void
   /** 是否可编辑（放映幻灯片时会锁住）。 */
   editable?: boolean
 }
