@@ -12,10 +12,10 @@ ColaMD 是一款开源、免费、优雅的 Markdown 编辑器，用于写作、
 
 无论是什么在写这个文件（Claude Code、Codex 这类 AI Agent，一个脚本，或另一个编辑器），ColaMD 都会立刻显示最新内容，不用重开文件，也不用手动刷新。
 
-**本仓库（ColaMD-extend）是 [marswaveai/ColaMD](https://github.com/marswaveai/colamd) 的扩展版**，当前基于上游 v2.8.3。上游的全部功能都在；扩展版在此之上陆续移植自有功能，见[扩展版功能](#扩展版功能)与[移植路线图](#移植路线图扩展版)。
+**本仓库（ColaMD-extend）是 [marswaveai/ColaMD](https://github.com/marswaveai/colamd) 的扩展版**，当前基于上游 v2.8.4。上游的全部功能都在；扩展版在此之上陆续移植自有功能，见[扩展版功能](#扩展版功能)与[移植路线图](#移植路线图扩展版)。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Upstream](https://img.shields.io/badge/upstream-v2.8.3-blue)](https://github.com/marswaveai/colamd)
+[![Upstream](https://img.shields.io/badge/upstream-v2.8.4-blue)](https://github.com/marswaveai/colamd)
 [![GitHub release](https://img.shields.io/github/release/byteuser1977/ColaMD-extend.svg)](https://github.com/byteuser1977/ColaMD-extend/releases)
 
 [下载](#下载) | [功能](#功能)
@@ -208,7 +208,7 @@ ColaMD 会继续把「免费、优雅、专注」这件事做好：
 
 * v2.0.3: 查找替换、界面语言切换、大文档源码模式降级、更新下载进度与失败重试，以及基于 blockmap 的增量更新
 
-* v2.8.4：长文编辑、查找和字数统计提速，大纲跟随正文滚动，修复幻灯片 PDF 分页和表格输入、导出问题。
+* v2.8.4：长文编辑、查找和字数统计提速，大纲跟随正文滚动，修复幻灯片 PDF 分页和表格输入、导出问题。扩展版同版让导出文档与编辑器主题字体保持一致（自定义主题改动后自动重载），Windows 安装包固定按「所有用户」安装，不再每次询问。
 
 * 未来: 更多主题、编辑器集成与 Markdown 工作流优化
 
