@@ -27,6 +27,9 @@
   </style>
 </head>
 <body>
+  <!-- First child on purpose: puts the saved theme's class on body before the
+       first paint (see public/theme-boot.js). -->
+  <script src="/theme-boot.js"></script>
   <div id="titlebar">
     <!-- The menu button is hidden on macOS (it has the menu bar) and shown on
          Windows and Android, where no menu bar exists. On Windows a menu or options
