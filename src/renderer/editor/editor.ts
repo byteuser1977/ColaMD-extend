@@ -18,6 +18,7 @@ import { selectionHTMLFrom } from './clean-html'
 import { renderWholeDocument, restoreViewport } from '../print-layout'
 
 import { headingFlashEffect, setCleanExport as setCleanExportEffect, setDocumentFileUrlEffect, primeDocumentFileUrl } from './live-preview'
+export { setImageUrlResolver, type ImageUrlResolver } from './live-preview'
 import { runFormatCommand as runFormat, type FormatCommandId } from './format-commands'
 import { isChinese } from '../ui-language'
 import { headingAnchorLine } from './heading-anchor'
@@ -143,10 +144,8 @@ export async function createEditor(
 
   handle = createEditorCore(root, {
     doc: defaultContent(),
-    onChange: (text) => {
-      onChange?.(text)
-      onDocumentChange?.()
-    },
+    onChange,
+    onDocumentChange,
     editable: true,
   })
 
@@ -214,7 +213,7 @@ function installEditorInteractions(root: HTMLElement, view: EditorView): void {
     if (href && !href.startsWith('#')) {
       e.preventDefault()
       e.stopPropagation()
-      window.electronAPI.openExternal(href)
+      window.electronAPI?.openExternal?.(href)
     }
   }, true)
 
