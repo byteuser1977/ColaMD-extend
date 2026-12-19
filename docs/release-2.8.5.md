@@ -35,7 +35,7 @@
 ### 官网页面源码入库与官网地址
 
 - 新增 `site/` 目录：单页静态官网（`index.html`、`styles.css`、`app.js` 与三个素材文件），暗色极简风格，本地可直接打开预览，也可作为静态资源独立部署。
-- 项目官网地址切换为本次部署的站点 `https://37qivy6q4b702r59l4u.traesite.cn/`：中英文 README 的官网入口与 `package.json` 的 `homepage` 同步更新，官网页面展示的版本号同步为 `2.8.5`。
+- 项目官网地址切换为本次部署的站点 `https://colamd-extend.traesite.cn/`：中英文 README 的官网入口与 `package.json` 的 `homepage` 同步更新，官网页面展示的版本号同步为 `2.8.5`。
 
 ## 验证结果
 
