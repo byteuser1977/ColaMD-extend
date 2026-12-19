@@ -74,6 +74,7 @@ Android 版是 Capacitor 壳里的同一个渲染层（`src/renderer`），构�
 - `npm run dist:android`（与 `cap:build:android:release` 等价）：release APK，产物归一到 `release/colamd-<版本>-android.apk`，与桌面安装包同处一个目录
 - `npm run cap:sync`：只构建渲染层并同步进 `android/` 工程，不调 Gradle
 - `npm run cap:open:android`：用 Android Studio 打开工程
+- 发布 CI（`.github/workflows/release.yml` 的 `android` job）在 ubuntu 上跑同一条 `npm run dist:android`（JDK 21），APK 作为 Release 资产 `colamd-<版本>-android.apk` 一起发布；签名用的 `android/app/release.keystore` 随仓库提供
 
 前提是本机有 Android SDK 和 `JAVA_HOME`（JDK 17+，推荐 21；没设会在脚本里直接报错退出）。`gradlew` 单独起 shell 调用：node 自身的路径常带空格，直接拼进命令会被截断。
 

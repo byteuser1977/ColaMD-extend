@@ -56,6 +56,6 @@
 ## 发布注意
 
 - `main` 保持上游镜像，扩展开发与发布在 `extend/2.x`。
-- 在 `extend/2.x` 上打附注 tag `v2.8.5` 并推送；`.github/workflows/release.yml` 构建三平台产物，Release 正文取 `resources/demo/changelog.md` 的 `## v2.8.5` 段，changelog 下一节是 `v2.8.4`，所以 CI 生成的 compare 链接 `v2.8.4...v2.8.5` 有效。
+- 在 `extend/2.x` 上打附注 tag `v2.8.5` 并推送；`.github/workflows/release.yml` 构建 Windows、Linux 与 Android 三份产物（macOS 构建已从工作流移除），Release 正文取 `resources/demo/changelog.md` 的 `## v2.8.5` 段，changelog 下一节是 `v2.8.4`，所以 CI 生成的 compare 链接 `v2.8.4...v2.8.5` 有效。
 - 本地通过 `git fetch upstream` 拉到的上游 tag `v2.8.5` 指向上游提交，发布前先删除本地该 tag，再在 `extend/2.x` 的发布提交上重新创建；`origin` 上没有 `v2.8.5`，推送不会覆盖已有 tag。
 - npm 上 `latest` 仍为 `2.8.3-fix1`，`2.8.4` 与 `2.8.5` 未发布 npm 包；如需发布执行 `npm publish`（需要当前 OTP）。发布 npm 包前先跑 `npm run build && npm run build:lib`。
