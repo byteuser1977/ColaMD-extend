@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ColaMD — 免费、优雅的 Markdown 编辑器</title>
+<meta name="description" content="ColaMD 是一款免费、开源的 Markdown 编辑器：没有工具栏，没有状态栏，渲染模式即可直接编辑，文件永远和磁盘上的最新内容一致。支持 macOS、Windows 与 Linux。">
+<meta name="theme-color" content="#0a0a0b">
+<meta property="og:title" content="ColaMD — 免费、优雅的 Markdown 编辑器">
+<meta property="og:description" content="没有工具栏，没有状态栏，文件永远是最新的。">
+<meta property="og:type" content="website">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="nav" id="nav">
+  <div class="nav-inner">
+    <a class="brand" href="#top">
+      <img src="assets/icon.svg" alt="ColaMD" width="20" height="20">
+      <span>ColaMD</span>
+    </a>
+    <nav class="nav-links">
+      <a href="#features"><span class="cn">能力</span><span class="en">Features</span></a>
+      <a href="#themes"><span class="cn">主题</span><span class="en">Themes</span></a>
+      <a href="#export"><span class="cn">导出</span><span class="en">Export</span></a>
+      <a href="#extend"><span class="cn">扩展版</span><span class="en">Extend</span></a>
+    </nav>
+    <a class="nav-cta" href="#download"><span class="cn">下载</span><span class="en">Download</span></a>
+  </div>
+</header>
+
+<main id="top">
+
+  <section class="hero">
+    <div class="glow" aria-hidden="true"></div>
+    <div class="wrap hero-inner">
+      <p class="kicker reveal">免费 · 开源 · 本地优先</p>
+      <h1 class="reveal">
+        一个只管写字的<br>
+        Markdown 编辑器
+        <span class="h1-en">A Markdown editor that only asks you to write</span>
+      </h1>
+      <p class="lead reveal">
+        ColaMD 为「只想好好写字」的人而做：没有工具栏，没有状态栏，不需要任何配置。
+        你的文字和文件列表就是全部，标签栏只在你开第二个文档时才出现。
+        <span class="en-line">No toolbars, no status bar, no setup — and the file on disk is always the one you see.</span>
+      </p>
+      <div class="hero-actions reveal">
+        <a class="btn btn-primary" href="https://github.com/byteuser1977/ColaMD-extend/releases" target="_blank" rel="noopener">
+          下载 ColaMD
+        </a>
+        <a class="btn btn-ghost" href="https://github.com/byteuser1977/ColaMD-extend" target="_blank" rel="noopener">
+          查看源码
+        </a>
+        <span class="meta-chip">v2.8.4 · MIT</span>
+      </div>
+      <p class="platform-line reveal">
+        macOS <em>.dmg</em><span class="dot">·</span>Windows <em>.exe</em><span class="dot">·</span>Linux <em>.AppImage / .deb</em>
+      </p>
+
+      <figure class="shot reveal">
+        <div class="shot-bar">
+          <span class="traffic"><i></i><i></i><i></i></span>
+          <span class="shot-title">todo.md — ColaMD</span>
+        </div>
+        <img src="assets/tasks-zh.png" alt="ColaMD 编辑器中的待办列表文档" loading="eager">
+        <figcaption>交互式待办列表 · 边写边渲染的标题、链接与表格</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section" id="features">
+    <div class="wrap">
+      <header class="section-head">
+        <p class="kicker">核心能力 <span class="kicker-en">FEATURES</span></p>
+        <h2>四件事，做到极致<span class="h2-en">Four things, done properly</span></h2>
+        <p class="section-lead">
+          它不做笔记库，不做云同步，不做协作。只把「打开文件、写字、保存」这条路径做干净。
+          <span class="en-line">No knowledge base, no cloud, no collaboration — just open, write, save.</span>
+        </p>
+      </header>
+
+      <div class="grid-cards">
+        <article class="card reveal">
+          <span class="card-index">01</span>
+          <h3>文件永远最新<span class="card-en">Always current</span></h3>
+          <p>
+            无论是什么在写这个文件——Claude Code、脚本，还是另一个编辑器——内容都会立刻出现在编辑器中，不用重开，不用手动刷新。
+            <span class="en-line">Agent edits, scripts, external editors: changes appear instantly, no reload.</span>
+          </p>
+        </article>
+        <article class="card reveal">
+          <span class="card-index">02</span>
+          <h3>渲染模式即编辑<span class="card-en">Write in rich text</span></h3>
+          <p>
+            输入 Markdown，直接看到富文本结果。不分屏、不预览，光标就在最终的版面上。
+            <span class="en-line">Type Markdown, see the rendered result — no split preview.</span>
+          </p>
+        </article>
+        <article class="card reveal">
+          <span class="card-index">03</span>
+          <h3>随时回到源码<span class="card-en">Source when you need it</span></h3>
+          <p>
+            <code>⌘/</code> 一键查看或直接修改原始标记，源码按当前主题做语法高亮，切回时保留光标、撤销历史与滚动位置。
+            <span class="en-line">Toggle the raw markup with theme-aware highlighting; cursor and undo history survive.</span>
+          </p>
+        </article>
+        <article class="card reveal">
+          <span class="card-index">04</span>
+          <h3>极简外壳<span class="card-en">A quiet shell</span></h3>
+          <p>
+            没有工具栏，没有永久侧边栏，没有状态栏。标签栏只在第二个文档出现时才出现，界面颜色全面跟随主题。
+            <span class="en-line">The chrome disappears; the document is the interface.</span>
+          </p>
+        </article>
+      </div>
+
+      <ul class="chip-list reveal">
+        <li>待办列表 · 点一下就打勾</li>
+        <li>==高亮== 语法</li>
+        <li>KaTeX 数学公式</li>
+        <li>Mermaid 图表 · 可放大平移</li>
+        <li>⌘F 查找替换</li>
+        <li>富文本复制 · 粘贴保留格式</li>
+        <li>文件列表与文档大纲</li>
+        <li>多窗口与多标签</li>
+        <li>标题锚点跳转</li>
+        <li>系统字体与字号设置</li>
+        <li>最近文件与会话还原</li>
+        <li>智能换行 · 单个换行即换行</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="section section-alt" id="themes">
+    <div class="wrap split">
+      <div class="split-text">
+        <p class="kicker">主题 <span class="kicker-en">THEMES</span></p>
+        <h2>十二套内置主题<span class="h2-en">Twelve built-in themes</span></h2>
+        <p class="section-lead">
+          六浅六深，灵感来自 Bear、Notion、iA Writer、Kindle、Solarized、Nord、Gruvbox 与 Dracula。
+          每一套都是一份独立的 CSS 文件，写自己的主题只需要改一个样式表。
+          <span class="en-line">Each theme is a single CSS file — write your own by editing one stylesheet.</span>
+        </p>
+        <p class="section-lead">
+          扩展版另外随包提供五套可导入主题：academic-paper（GB/T 7713 学术规范）、Swiss Design、Forest Ink、归藏、Pixso Design。
+          <span class="en-line">Plus five importable extras shipped with the extended build.</span>
+        </p>
+        <a class="text-link" href="https://github.com/byteuser1977/ColaMD-extend/tree/extend/2.x/themes" target="_blank" rel="noopener">浏览主题目录 →</a>
+      </div>
+      <figure class="swatches reveal">
+        <img src="assets/theme-swatches.svg" alt="ColaMD 内置主题色板" loading="lazy">
+      </figure>
+    </div>
+  </section>
+
+  <section class="section" id="export">
+    <div class="wrap">
+      <header class="section-head">
+        <p class="kicker">导出 <span class="kicker-en">EXPORT</span></p>
+        <h2>写完之后的事<span class="h2-en">After the writing</span></h2>
+        <p class="section-lead">
+          导出的成品带着当前主题的字体、配色与版心宽度，而不是一份被剥掉样式的纯文本。
+          <span class="en-line">Exports carry the theme's typography, palette and measure.</span>
+        </p>
+      </header>
+
+      <div class="grid-export">
+        <article class="export-item reveal">
+          <h3>PDF</h3>
+          <p>跟随主题底色的页边距，宽表格不丢列，公式与图表按渲染结果落纸。</p>
+        </article>
+        <article class="export-item reveal">
+          <h3>Word</h3>
+          <p>可编辑的 .docx，正文宽度、代码换行、语法高亮与 Mermaid 图随之带上。</p>
+        </article>
+        <article class="export-item reveal">
+          <h3>HTML</h3>
+          <p>一份独立网页，主题配色与图表样式与编辑器里一致。</p>
+        </article>
+        <article class="export-item reveal">
+          <h3>长图</h3>
+          <p>按电脑或手机的阅读宽度，把整篇导出为一张连续 PNG；超长文档自动续页。</p>
+        </article>
+        <article class="export-item reveal">
+          <h3>幻灯片 PDF</h3>
+          <p>一条 <code>---</code> 一页，16:9 全屏放映，同一套分页可导出为 PPT 比例的 PDF。</p>
+        </article>
+        <article class="export-item reveal">
+          <h3>富文本复制</h3>
+          <p>粘贴到公众号、邮件或聊天工具，标题、列表与表格格式完整保留。</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section-alt" id="extend">
+    <div class="wrap">
+      <header class="section-head">
+        <p class="kicker">扩展版 <span class="kicker-en">EXTEND</span></p>
+        <h2>在上游之上<span class="h2-en">Built on top of upstream</span></h2>
+        <p class="section-lead">
+          ColaMD-extend 基于上游 v2.8.4，上游能力全部保留，并陆续移植自有功能。
+          <span class="en-line">Upstream features stay intact; the extended build adds what follows.</span>
+        </p>
+      </header>
+
+      <div class="grid-cards grid-cards-3">
+        <article class="card reveal">
+          <span class="card-index">A</span>
+          <h3>显示插件系统</h3>
+          <p>统一管理公式与图表样式，剪贴板复制与 PDF / HTML / Word 导出自动适配。</p>
+        </article>
+        <article class="card reveal">
+          <span class="card-index">B</span>
+          <h3>库渲染器与主题契约</h3>
+          <p><code>@bytechain.cn/colamd/renderer</code> 把编辑器渲染器发布为浏览器 ESM，外部工具用同一套编辑器与 CSS。</p>
+        </article>
+        <article class="card reveal">
+          <span class="card-index">C</span>
+          <h3>Android</h3>
+          <p>基于 Capacitor 的移动版可用：文件管理器直接打开 .md、跟随主题的原生菜单、手机宽度布局。</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section download" id="download">
+    <div class="wrap">
+      <header class="section-head section-head-center">
+        <p class="kicker">下载 <span class="kicker-en">DOWNLOAD</span></p>
+        <h2>选择你的平台<span class="h2-en">Choose your platform</span></h2>
+        <p class="section-lead">
+          永久免费，MIT 协议开源。下载链接始终指向最新发布。
+          <span class="en-line">Free forever, MIT licensed. Links always point to the latest release.</span>
+        </p>
+      </header>
+
+      <div class="grid-download">
+        <a class="dl-card reveal" href="https://github.com/byteuser1977/ColaMD-extend/releases" target="_blank" rel="noopener">
+          <span class="dl-os">macOS</span>
+          <span class="dl-note">Apple Silicon / Intel · .dmg</span>
+          <span class="dl-action">下载 <em>Download</em></span>
+        </a>
+        <a class="dl-card reveal" href="https://github.com/byteuser1977/ColaMD-extend/releases" target="_blank" rel="noopener">
+          <span class="dl-os">Windows</span>
+          <span class="dl-note">x64 · .exe 与免安装 zip</span>
+          <span class="dl-action">下载 <em>Download</em></span>
+        </a>
+        <a class="dl-card reveal" href="https://github.com/byteuser1977/ColaMD-extend/releases" target="_blank" rel="noopener">
+          <span class="dl-os">Linux</span>
+          <span class="dl-note">.AppImage / .deb</span>
+          <span class="dl-action">下载 <em>Download</em></span>
+        </a>
+      </div>
+
+      <div class="install-rows reveal">
+        <div class="install" data-copy="brew install --cask colamd">
+          <span class="install-label">Homebrew Cask</span>
+          <code>brew install --cask colamd</code>
+          <button class="copy" type="button">复制</button>
+        </div>
+        <div class="install" data-copy="npx @bytechain.cn/colamd">
+          <span class="install-label">npm</span>
+          <code>npx @bytechain.cn/colamd</code>
+          <button class="copy" type="button">复制</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="footer-brand">
+      <img src="assets/icon.svg" alt="" width="18" height="18">
+      <span>ColaMD</span>
+    </div>
+    <p class="footer-note">
+      MIT 协议，永久免费。ColaMD 由 <a href="https://cola.app" target="_blank" rel="noopener">Cola.app</a> 开发，
+      扩展版由 <a href="https://github.com/byteuser1977" target="_blank" rel="noopener">byteuser1977</a> 维护。
+    </p>
+    <nav class="footer-links">
+      <a href="https://github.com/byteuser1977/ColaMD-extend" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/byteuser1977/ColaMD-extend/releases" target="_blank" rel="noopener">Releases</a>
+      <a href="https://github.com/marswaveai/colamd" target="_blank" rel="noopener">上游项目</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
