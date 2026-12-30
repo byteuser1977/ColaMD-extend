@@ -35,9 +35,25 @@ function check(name, ok, detail = '') {
 }
 
 // 主进程模块 import 了 electron（nativeImage）。这个脚本在纯 node 里跑，给一个桩：
-// 代码块那条路径根本不碰图片，桩只需要存在。
+// 桩能从 PNG 数据头读出真实宽高并原样返回字节，让图片缩放逻辑在纯 node 里可测。
 const stub = join(WORK, 'electron-stub.cjs')
-writeFileSync(stub, 'module.exports = { nativeImage: { createFromDataURL: () => ({ isEmpty: () => true }), createFromPath: () => ({ isEmpty: () => true }) } }\n')
+writeFileSync(stub, `
+const makeImage = (buf, url) => {
+  if (!buf || buf.length < 24 || buf[0] !== 0x89 || buf[1] !== 0x50) return { isEmpty: () => true }
+  const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20)
+  return {
+    isEmpty: () => false,
+    getSize: () => ({ width: w, height: h }),
+    toPNG: () => buf,
+    toDataURL: () => url || ('data:image/png;base64,' + buf.toString('base64')),
+  }
+}
+module.exports = { nativeImage: {
+  createFromDataURL: (url) => makeImage(Buffer.from(String(url).split(',')[1] || '', 'base64'), url),
+  createFromPath: () => ({ isEmpty: () => true }),
+  createFromBuffer: (buf) => makeImage(buf),
+} }
+`)
 const bundle = join(WORK, 'docx-export.cjs')
 // 用 esbuild 的 JS API 而不是 spawn npx：Windows 上没有 npx 这个可执行文件
 // （只有 npx.cmd，不带 shell 的 spawn 找不到，一律 ENOENT），JS API 跨平台都能跑。
@@ -165,6 +181,135 @@ check('表头行跨页重复', /<w:tblHeader\/>/.test(headerRow) && headerRow.in
 check('表头文字、代码、图片替代文字都加粗', ['表头甲', '代码头', '\\[图标\\]'].every(text => /<w:b\/>/.test(runOf(headerRow, text))), headerRow.slice(0, 400))
 check('数据行不加粗也不重复', !/<w:b\/>/.test(dataRow) && !/<w:tblHeader\/>/.test(dataRow))
 mkdirSync(WORK, { recursive: true })
+
+// 7. 行距与页幅对齐：所有段落行距均为 AT_LEAST 绝对 twips，页幅与 PDF @page 一致
+const docxRequire = createRequire(require_.resolve('docx'))
+const JSZip = docxRequire('jszip')
+async function readAllXml(docxFile) {
+  const zip = await JSZip.loadAsync(readFileSync(docxFile))
+  const files = {}
+  for (const name of Object.keys(zip.files)) {
+    if (/\.(xml|rels)$/.test(name)) files[name] = await zip.file(name).async('string')
+  }
+  return files
+}
+function xmlWellFormed(xml) {
+  const clean = xml.replace(/<\?[\s\S]*?\?>/g, '').replace(/<!--[\s\S]*?-->/g, '')
+  const stack = []
+  for (const m of clean.matchAll(/<(\/?)([A-Za-z0-9_:-]+)((?:\s+[A-Za-z0-9_:-]+="[^"]*")*)\s*(\/?)>/g)) {
+    if (m[1] === '/') { if (stack.pop() !== m[2]) return false } else if (m[4] !== '/') stack.push(m[2])
+  }
+  return stack.length === 0
+}
+const allOutXml = await readAllXml(docxPath)
+check('docx 包内所有 XML/rels 良构', Object.values(allOutXml).every(xmlWellFormed))
+check('正文/引用行距为 16×1.75=28px=420 twips 且 AT_LEAST，无 AUTO 行距残留',
+  xml.includes('w:line="420"') && !xml.includes('w:lineRule="auto"'), xml.match(/<w:spacing[^>]*>/g)?.slice(0, 4).join(' '))
+check('代码行距 14px×1.6=22.4px=336 twips 且 AT_LEAST', xml.includes('w:line="336"') && xml.includes('w:lineRule="atLeast"'))
+check('页面为 A4 且页边距与 PDF 20mm/18mm 一致', xml.includes('<w:pgSz w:w="11906" w:h="16838"')
+  && /<w:pgMar(?=[^>]*w:top="1134")(?=[^>]*w:left="1020")/.test(xml), xml.match(/<w:pgSz[^>]*>|<w:pgMar[^>]*>/g)?.join(' '))
+check('正文字体带中文 eastAsia 槽位', fontSlots.some((slot) => /w:ascii="Segoe UI"/.test(slot) && /w:eastAsia="Microsoft YaHei"/.test(slot)))
+check('文档首块标题 spaceBefore=0', /<w:body>(<w:p>[\s\S]*?<\/w:p>)/.exec(xml)?.[1].includes('w:before="0"'))
+
+// 8. 表格行距 AT_LEAST + 固定布局；图片缩放不超版心/格宽、徽章图嵌在链接内
+import { deflateSync } from 'node:zlib'
+const CRC_TABLE = (() => {
+  const t = new Int32Array(256)
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c }
+  return t
+})()
+const crc32 = (buf) => { let c = -1; for (const b of buf) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ -1) >>> 0 }
+const pngChunk = (type, data) => {
+  const len = Buffer.alloc(4); len.writeUInt32BE(data.length, 0)
+  const t = Buffer.from(type, 'ascii'); const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(Buffer.concat([t, data])), 0)
+  return Buffer.concat([len, t, data, crc])
+}
+function makePngDataURL(width, height) {
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4); ihdr[8] = 8; ihdr[9] = 2
+  const row = Buffer.alloc(1 + width * 3, 0x7f)
+  const raw = Buffer.concat(Array.from({ length: height }, () => row))
+  return `data:image/png;base64,${Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), pngChunk('IHDR', ihdr), pngChunk('IDAT', deflateSync(raw)), pngChunk('IEND', Buffer.alloc(0)),
+  ]).toString('base64')}`
+}
+const widePng = makePngDataURL(2000, 1000)
+const badgePng = makePngDataURL(80, 20)
+const imgDocPath = join(WORK, 'images.docx')
+writeFileSync(imgDocPath, await markdownToDocx({
+  sourcePath: null,
+  content: [
+    `![大图](${widePng})`, '',
+    `徽章 [![badge](${badgePng})](https://example.com/badge) 后缀文字`, '',
+    `<img src="${widePng}" width="120" alt="指定宽图" />`, '',
+    '| 图 | 文 |', '|---|---|', `| ![表格图](${widePng}) | 内容 |`, '',
+  ].join('\n'),
+}))
+const imgAllXml = await readAllXml(imgDocPath)
+const imgXml = imgAllXml['word/document.xml']
+const imgRels = imgAllXml['word/_rels/document.xml.rels']
+check('图片 docx XML 良构', Object.values(imgAllXml).every(xmlWellFormed))
+check('表格使用固定布局、版心 DXA 宽度，单元格行距 AT_LEAST 无 AUTO',
+  /<w:tblLayout(?=[^>]*w:type="fixed")/.test(imgXml) && /<w:tblW(?=[^>]*w:w="9866")/.test(imgXml)
+    && !imgXml.includes('w:lineRule="auto"'))
+const extents = [...imgXml.matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"\/>/g)].map((m) => ({ cx: Number(m[1]), cy: Number(m[2]) }))
+const contentWidthEmu = 9866 * 635
+const colWidthEmu = Math.floor(9866 / 2) * 635
+check('4 张图片都嵌成真实 drawing', extents.length >= 4, `extents=${extents.length}`)
+check('独立大图等比缩到版心宽度内', extents[0] && extents[0].cx > 0 && extents[0].cx <= contentWidthEmu && Math.abs(extents[0].cy / extents[0].cx - 0.5) < 0.01, JSON.stringify(extents[0]))
+check('徽章图包在超链接内且不丢周边文字、不退化成占位文本',
+  /<w:hyperlink [^>]*>[\s\S]*?<w:drawing>[\s\S]*?<\/w:drawing>[\s\S]*?<\/w:hyperlink>/.test(imgXml)
+    && imgXml.includes('后缀文字') && !imgXml.includes('[badge]') && imgRels.includes('https://example.com/badge'))
+check('HTML <img width="120"> 按指定宽度等比落版', extents.some((e) => Math.abs(e.cx - Math.round(120 * 9525)) < 10000 && Math.abs(e.cy / e.cx - 0.5) < 0.02))
+check('表格内图片宽度不超过扣除内边距后的格宽', (extents[extents.length - 1]?.cx ?? Infinity) < colWidthEmu, JSON.stringify(extents[extents.length - 1]))
+
+// 9. verify-tables 的表格内代码竖线/反引号链接与引用内表格契约（纯 node 跑同一份逻辑）
+const S = '\\\\'
+const pipesSource = '| A | B |\n|---|---|\n' + [0, 1, 2, 3].map((c) => `| \`a${S.repeat(c)}|b\` | end |`).join('\n') + '\n\n'
+  + '> 引用前文\n>\n> - | A | B |\n>   |---|---|\n>   | [link](https://example.com/`a|b`) | END |\n>   | <span title="`c|d`">text</span> | html-end |\n>   | [引用标签][reference] | ref-end |\n>\n> 引用后文\n\n[reference]: https://example.com/reference\n'
+const pipesPath = join(WORK, 'pipes.docx')
+writeFileSync(pipesPath, await markdownToDocx({ content: pipesSource, sourcePath: null }))
+const pipesAll = await readAllXml(pipesPath)
+const pipesXml = pipesAll['word/document.xml']
+const pipesRels = pipesAll['word/_rels/document.xml.rels']
+const wordRows = [...pipesXml.matchAll(/<w:tr[ >][\s\S]*?<\/w:tr>/g)].map((row) => [...row[0].matchAll(/<w:tc[ >]([\s\S]*?)<\/w:tc>/g)].map((cell) => [...cell[1].matchAll(/<w:t(?:\s[^>]*)?>(.*?)<\/w:t>/g)].map((t) => t[1]).join('')))
+check('代码内竖线与反斜杠在 Word 表格里保持两列不失真',
+  JSON.stringify(wordRows.slice(0, 5)) === JSON.stringify([['A', 'B'], ...[0, 1, 2, 3].map((c) => [`a${S.repeat(c)}|b`, 'end'])]), JSON.stringify(wordRows))
+const pipesQuotePs = [...pipesXml.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/g)].map((m) => m[0]).filter((p) => /引用前文|引用后文/.test(p))
+check('引用内表格按原顺序成行、链接地址不拆格、引用段带边框与斜体',
+  JSON.stringify(wordRows.slice(5)) === JSON.stringify([['A', 'B'], ['link', 'END'], ['text', 'html-end'], ['引用标签', 'ref-end']])
+    && pipesRels.includes('https://example.com/`a|b`')
+    && pipesQuotePs.length === 2 && pipesQuotePs.every((p) => p.includes('<w:pBdr>') && /<w:i[\s/>]/.test(p)),
+  JSON.stringify(wordRows.slice(5)))
+
+// 10. 页面背景色与 computed 字体/字号/行高计算透传
+const bgPath = join(WORK, 'bg.docx')
+writeFileSync(bgPath, await markdownToDocx({
+  content: '# 标题字号\n\n正文行距\n\n```\ncode\n```\n',
+  sourcePath: null,
+  style: {
+    background: '1E1E2E',
+    text: 'E6E1DC',
+    bodySize: 15,
+    lineHeight: 1.8,
+    codeSizeScale: 0.875,
+    codeLineHeightRatio: 1.7,
+    headingScales: [2, 1.5, 1.25, 1, 1, 1],
+    headingLineHeights: [1.25, 1.3, 1.4, 1.5, 1.5, 1.5],
+    headingColors: ['FFAA33', '11AA22', '123456', '000000', '000000', '000000'],
+  },
+}))
+const bgAll = await readAllXml(bgPath)
+const bgXml = bgAll['word/document.xml']
+const bgSettings = bgAll['word/settings.xml']
+check('页面背景色与 displayBackgroundShape 写入 docx',
+  bgXml.includes('<w:background w:color="1E1E2E"') && bgSettings.includes('<w:displayBackgroundShape/>'))
+check('15px×1.8 正文行高换算 405 twips AT_LEAST', bgXml.includes('w:line="405"') && bgXml.includes('w:lineRule="atLeast"'))
+check('代码字号按 codeSizeScale（13.125px→20 半磅）与行高 335 twips', /<w:sz w:val="20"\/>/.test(bgXml) && bgXml.includes('w:line="335"'))
+check('标题字号 30px→45 半磅、行高 563 twips、自定义颜色生效',
+  bgXml.includes('w:sz w:val="45"') && bgXml.includes('w:line="563"') && bgXml.includes('w:color w:val="FFAA33"'),
+  (bgXml.match(/<w:spacing[^>]*>/g) ?? []).slice(0, 2).join(' '))
+check('暗色背景下 XML 依然良构', Object.values(bgAll).every(xmlWellFormed))
+
 rmSync(WORK, { recursive: true, force: true })
 console.log(`\n${passed} passed / ${failed} failed`)
 if (failed > 0) process.exitCode = 1

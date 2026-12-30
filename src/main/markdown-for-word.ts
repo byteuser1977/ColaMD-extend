@@ -13,6 +13,11 @@ export interface MarkdownNode {
   start?: number
   url?: string
   alt?: string
+  align?: Array<'left' | 'center' | 'right' | null>
+  checked?: boolean | null
+  identifier?: string
+  label?: string
+  instance?: number
   children?: MarkdownNode[]
   position?: { start: { offset?: number }; end: { offset?: number } }
 }

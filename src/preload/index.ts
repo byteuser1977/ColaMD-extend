@@ -29,6 +29,15 @@ export interface DocxStyle {
   blockquoteBackground: string | null
   border: string
   tableHeaderBackground: string
+  background?: string
+  headingScales?: number[]
+  headingLineHeights?: number[]
+  headingColors?: string[]
+  codeSizeScale?: number
+  codeLineHeightRatio?: number
+  inlineCodeSizeScale?: number
+  strongColor?: string
+  inlineCodeColor?: string
 }
 
 export interface MathFormula {
