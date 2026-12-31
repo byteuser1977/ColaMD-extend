@@ -121,6 +121,98 @@ function alignToken(value: string): string {
   return value === 'center' || value === 'right' || value === 'justify' ? value : 'left'
 }
 
+const GENERIC_KEYWORDS = new Set([
+  'serif', 'sans-serif', 'monospace', 'system-ui', 'ui-sans-serif', 'ui-serif',
+  'ui-monospace', 'ui-rounded', 'cursive', 'fantasy', 'emoji', 'math',
+])
+
+function splitFontList(stack: string): string[] {
+  const out: string[] = []
+  let cur = ''
+  let quote = ''
+  for (const ch of stack) {
+    if (quote) {
+      cur += ch
+      if (ch === quote) quote = ''
+    } else if (ch === '"' || ch === "'") {
+      quote = ch
+      cur += ch
+    } else if (ch === ',') {
+      out.push(cur.trim())
+      cur = ''
+    } else {
+      cur += ch
+    }
+  }
+  if (cur.trim()) out.push(cur.trim())
+  return out
+}
+
+const fontAvailabilityCache = new Map<string, boolean>()
+let fontProbeCanvas: HTMLCanvasElement | null = null
+
+/**
+ * 用 canvas 测量判断字体是否真实可用。
+ * 不能用 document.fonts.check：Chromium 对未安装的系统字体会误报 true。
+ * 方法：分别搭配 monospace/sans-serif/serif 基线测宽，若三次宽度都与纯基线一致，
+ * 说明该 family 没有提供任何字形（浏览器直接落到了基线字体）。
+ */
+function isFontAvailable(family: string): boolean {
+  const cached = fontAvailabilityCache.get(family)
+  if (cached !== undefined) return cached
+  let ok = false
+  try {
+    fontProbeCanvas ??= document.createElement('canvas')
+    const ctx = fontProbeCanvas.getContext('2d')
+    if (!ctx) {
+      fontAvailabilityCache.set(family, true)
+      return true
+    }
+    const sample = 'AaMmQq1234567890中文字体测试仿宋黑体'
+    const size = '64px'
+    const bases = ['monospace', 'sans-serif', 'serif']
+    const baseWidths = bases.map((b) => {
+      ctx.font = `${size} ${b}`
+      return ctx.measureText(sample).width
+    })
+    const quoted = `"${family.replace(/"/g, '')}"`
+    ok = bases.some((b, i) => {
+      ctx.font = `${size} ${quoted}, ${b}`
+      return Math.abs(ctx.measureText(sample).width - baseWidths[i]!) > 0.5
+    })
+  } catch {
+    ok = true
+  }
+  fontAvailabilityCache.set(family, ok)
+  return ok
+}
+
+/**
+ * 模拟浏览器回退：从 computed font-family 里筛出本机（含已加载 @font-face）实际存在的字体。
+ *
+ * Word 的 w:ascii / w:eastAsia 每槽只能写一个字体名，不像 CSS 能沿栈逐个回退。
+ * 若把未安装的 "Heiti TC" / "Noto Serif SC" 原样写进 Word，整段都会退化成 Word 默认字体；
+ * 过滤后栈首就是浏览器预览真正用到的那个字体。
+ * 另注意 Chrome 会把 "Fangsong" 序列化成不带引号的 CSS 通用关键字 fangsong，这里映射为 FangSong。
+ */
+function availableFontStack(stack: string): string {
+  const resolved: string[] = []
+  for (const raw of splitFontList(stack)) {
+    const lowerRaw = raw.toLowerCase()
+    const quoted = (raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))
+    if (!quoted && lowerRaw === 'fangsong') {
+      if (!resolved.includes('FangSong')) resolved.push('FangSong')
+      continue
+    }
+    if (!quoted && GENERIC_KEYWORDS.has(lowerRaw)) continue
+    const name = (quoted ? raw.slice(1, -1) : raw).trim()
+    const lower = name.toLowerCase()
+    if (!name || lower.startsWith('-') || lower.startsWith('ui-') || lower === 'blinkmacsystemfont') continue
+    if (isFontAvailable(name) && !resolved.includes(name)) resolved.push(name)
+  }
+  return resolved.map((name) => `"${name}"`).join(', ')
+}
+
 interface EditorTypography {
   fontStack: string
   monoStack: string
@@ -237,7 +329,7 @@ function editorTypography(backgroundHex: string): EditorTypography {
   try {
     editor.appendChild(probe)
     const computed = getComputedStyle(probe)
-    const fontStack = computed.fontFamily
+    const fontStack = availableFontStack(computed.fontFamily)
     const bodySize = positivePx(computed.fontSize) ?? 16
     const lineHeightPx = positivePx(computed.lineHeight)
     const lineHeight = lineHeightPx !== null ? lineHeightPx / bodySize : 1.75
@@ -265,7 +357,7 @@ function editorTypography(backgroundHex: string): EditorTypography {
         headingLineHeights.push([1.25, 1.3, 1.4, 1.5, 1.5, 1.5][i]!)
         headingColors.push('24292F')
       }
-      headingFontStacks.push(cs.fontFamily)
+      headingFontStacks.push(availableFontStack(cs.fontFamily))
       headingAligns.push(alignToken(cs.textAlign))
       const hb = borderToken(cs, 'Bottom', backgroundHex)
       headingBorderBottoms.push(hb.style === 'none' ? null : hb)
@@ -304,7 +396,7 @@ function editorTypography(backgroundHex: string): EditorTypography {
     const quoteSizeScale = sizeScale(quoteCs, bodySize)
     const quoteColor = painted(quoteCs.color, backgroundHex) ?? undefined
     const quoteItalic = quoteCs.fontStyle === 'italic'
-    const quoteFontStack = quoteCs.fontFamily
+    const quoteFontStack = availableFontStack(quoteCs.fontFamily)
     const quoteBorderLeftPx = positivePx(quoteCs.borderLeftWidth)
     const quoteBorderSize = quoteBorderLeftPx !== null && quoteCs.borderLeftStyle !== 'none'
       ? Math.max(2, Math.round(quoteBorderLeftPx * 6))
@@ -329,7 +421,7 @@ function editorTypography(backgroundHex: string): EditorTypography {
 
     return {
       fontStack,
-      monoStack: codeCs.fontFamily,
+      monoStack: availableFontStack(codeCs.fontFamily),
       bodySize,
       lineHeight,
       headingScales: headingsOk ? headingScales : undefined,

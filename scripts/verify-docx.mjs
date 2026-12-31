@@ -313,7 +313,9 @@ check('暗色背景下 XML 依然良构', Object.values(bgAll).every(xmlWellForm
 // 11. 字体栈解析：引号内含逗号不拆碎、CJK 与拉丁槽分离、sc/tc 裸子串不误判、带引号 generic 保留
 const fontCases = [
   { name: '含逗号引号字体名', stack: '"Foo, Bar", "Noto Sans SC", serif', ascii: 'Foo, Bar', eastAsia: 'Noto Sans SC' },
-  { name: '中文排首位拉丁槽仍取拉丁', stack: '"LXGW WenKai", Georgia, serif', ascii: 'Georgia', eastAsia: 'LXGW WenKai' },
+  { name: '中文排首位拉丁槽同样按栈序取首位', stack: '"LXGW WenKai", Georgia, serif', ascii: 'LXGW WenKai', eastAsia: 'LXGW WenKai' },
+  { name: '裸 fangsong 通用关键字映射为 FangSong', stack: 'fangsong, "Inter", "Noto Serif SC", Georgia, serif', ascii: 'FangSong', eastAsia: 'FangSong' },
+  { name: '筛掉未安装字体后标题落到微软雅黑', stack: '"Microsoft YaHei", sans-serif', ascii: 'Microsoft YaHei', eastAsia: 'Microsoft YaHei' },
   { name: '拉丁名含子串不误判 CJK', stack: '"Chakra Petch", "PinkScript", "PingFang SC", sans-serif', ascii: 'Chakra Petch', eastAsia: 'PingFang SC' },
   { name: '带引号 FangSong 写入中文槽', stack: '"Fangsong", serif', eastAsia: 'Fangsong' },
 ]
@@ -346,7 +348,7 @@ writeFileSync(compPath, await markdownToDocx({
     tableCellSizeScale: 0.875,
     tableHeaderSizeScale: 1,
     headingAligns: ['center', 'left', 'left', 'left', 'left', 'left'],
-    headingFontStacks: ['"Noto Serif SC", Georgia, serif', ...Array(5).fill('"LXGW WenKai", Georgia, serif')],
+    headingFontStacks: ['"Georgia", "Noto Serif SC", serif', ...Array(5).fill('"LXGW WenKai", Georgia, serif')],
     headingBorderBottoms: [{ style: 'single', size: 12, color: 'C44B2B' }, null, null, null, null, null],
     headingSpaceBeforePx: [18, 16, 14, 12, 12, 12],
     headingSpaceAfterPx: [6, 6, 5, 5, 5, 5],

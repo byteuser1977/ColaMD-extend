@@ -418,6 +418,11 @@ function concreteFamilies(stack: string): string[] {
     if (!family) continue
     const lower = family.toLowerCase()
     if (lower.startsWith('-') || lower.startsWith('ui-') || lower === 'blinkmacsystemfont') continue
+    // Chrome 会把 "Fangsong" 序列化成不带引号的通用关键字 fangsong；它本质就是仿宋。
+    if (!quoted && lower === 'fangsong') {
+      families.push('FangSong')
+      continue
+    }
     // 只有未加引号的 generic 关键字才跳过：带引号的 "Fangsong" 是 Windows 字体名。
     if (!quoted && GENERIC_FONT_FAMILIES.has(lower)) continue
     families.push(family)
@@ -426,27 +431,11 @@ function concreteFamilies(stack: string): string[] {
 }
 
 function fontName(stack: string, mono: boolean): string {
+  // 栈里已是渲染端筛过的可用字体（或调用方直接传入的字体栈）：严格按栈序取第一个，
+  // 与 CSS font-family 回退顺序一致，不拿平台偏好越过前面的字族。
   const families = concreteFamilies(stack)
-  const platform = process.platform
-  const preferred = mono
-    ? platform === 'win32'
-      ? ['consolas', 'cascadia code', 'fira code', 'menlo']
-      : platform === 'darwin'
-        ? ['menlo', 'sf mono', 'fira code', 'consolas']
-        : ['dejavu sans mono', 'liberation mono', 'noto sans mono']
-    : platform === 'win32'
-      ? ['segoe ui', 'helvetica neue', 'arial', 'georgia']
-      : platform === 'darwin'
-        ? ['helvetica neue', 'helvetica', 'noto sans']
-        : ['noto sans', 'dejavu sans']
-
-  for (const name of preferred) {
-    const hit = families.find((family) => family.toLowerCase() === name && !CJK_FONT_RE.test(family))
-    if (hit) return hit
-  }
-  const nonCjk = families.find((family) => !CJK_FONT_RE.test(family))
-  if (nonCjk) return nonCjk
   if (families[0]) return families[0]
+  const platform = process.platform
   if (mono) return platform === 'win32' ? 'Consolas' : platform === 'darwin' ? 'Menlo' : 'DejaVu Sans Mono'
   return platform === 'win32' ? 'Segoe UI' : platform === 'darwin' ? 'Helvetica Neue' : 'Noto Sans'
 }
