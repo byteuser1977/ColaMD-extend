@@ -123,7 +123,7 @@ function alignToken(value: string): string {
 
 const GENERIC_KEYWORDS = new Set([
   'serif', 'sans-serif', 'monospace', 'system-ui', 'ui-sans-serif', 'ui-serif',
-  'ui-monospace', 'ui-rounded', 'cursive', 'fantasy', 'emoji', 'math',
+  'ui-monospace', 'ui-rounded', 'cursive', 'fantasy', 'emoji', 'math', 'fangsong',
 ])
 
 function splitFontList(stack: string): string[] {
@@ -148,69 +148,207 @@ function splitFontList(stack: string): string[] {
   return out
 }
 
-const fontAvailabilityCache = new Map<string, boolean>()
-let fontProbeCanvas: HTMLCanvasElement | null = null
-
-/**
- * 用 canvas 测量判断字体是否真实可用。
- * 不能用 document.fonts.check：Chromium 对未安装的系统字体会误报 true。
- * 方法：分别搭配 monospace/sans-serif/serif 基线测宽，若三次宽度都与纯基线一致，
- * 说明该 family 没有提供任何字形（浏览器直接落到了基线字体）。
- */
-function isFontAvailable(family: string): boolean {
-  const cached = fontAvailabilityCache.get(family)
-  if (cached !== undefined) return cached
-  let ok = false
-  try {
-    fontProbeCanvas ??= document.createElement('canvas')
-    const ctx = fontProbeCanvas.getContext('2d')
-    if (!ctx) {
-      fontAvailabilityCache.set(family, true)
-      return true
-    }
-    const sample = 'AaMmQq1234567890中文字体测试仿宋黑体'
-    const size = '64px'
-    const bases = ['monospace', 'sans-serif', 'serif']
-    const baseWidths = bases.map((b) => {
-      ctx.font = `${size} ${b}`
-      return ctx.measureText(sample).width
-    })
-    const quoted = `"${family.replace(/"/g, '')}"`
-    ok = bases.some((b, i) => {
-      ctx.font = `${size} ${quoted}, ${b}`
-      return Math.abs(ctx.measureText(sample).width - baseWidths[i]!) > 0.5
-    })
-  } catch {
-    ok = true
-  }
-  fontAvailabilityCache.set(family, ok)
-  return ok
+interface LocalFontCaps {
+  installed: boolean
+  latin: boolean
+  cjk: boolean
 }
 
+const localFontCapsCache = new Map<string, LocalFontCaps>()
+const sleepMs = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms) })
+
 /**
- * 模拟浏览器回退：从 computed font-family 里筛出本机（含已加载 @font-face）实际存在的字体。
- *
- * Word 的 w:ascii / w:eastAsia 每槽只能写一个字体名，不像 CSS 能沿栈逐个回退。
- * 若把未安装的 "Heiti TC" / "Noto Serif SC" 原样写进 Word，整段都会退化成 Word 默认字体；
- * 过滤后栈首就是浏览器预览真正用到的那个字体。
- * 另注意 Chrome 会把 "Fangsong" 序列化成不带引号的 CSS 通用关键字 fangsong，这里映射为 FangSong。
+ * 从样式表收集纯 local() 的 @font-face 虚拟别名（如 PinkScript Latin → Inter/Barlow/Arial…）。
+ * Word 不读 CSS 的 @font-face，别名写进 docx 没有意义；带 url() 的远程字体规则不展开，
+ * 留给 local() 探针判断用户 OS 是否实际安装了同名实体字体。
  */
-function availableFontStack(stack: string): string {
-  const resolved: string[] = []
-  for (const raw of splitFontList(stack)) {
-    const lowerRaw = raw.toLowerCase()
-    const quoted = (raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))
-    if (!quoted && lowerRaw === 'fangsong') {
-      if (!resolved.includes('FangSong')) resolved.push('FangSong')
-      continue
+function localAliasFaces(): Map<string, string[]> {
+  const map = new Map<string, string[]>()
+  for (const sheet of Array.from(document.styleSheets)) {
+    let rules: CSSRuleList
+    try { rules = sheet.cssRules } catch { continue }
+    if (!rules) continue
+    for (const rule of Array.from(rules)) {
+      if (!(rule instanceof CSSFontFaceRule)) continue
+      const src = rule.style.getPropertyValue('src')
+      if (!src || /\burl\(/.test(src)) continue
+      const rawFamily = rule.style.getPropertyValue('font-family').trim().replace(/^["']|["']$/g, '')
+      if (!rawFamily) continue
+      const locals: string[] = []
+      for (const m of src.matchAll(/local\(\s*([^)]+?)\s*\)/g)) {
+        const name = m[1]!.trim().replace(/^["']|["']$/g, '').trim()
+        if (name) locals.push(name)
+      }
+      if (!locals.length) continue
+      const key = rawFamily.toLowerCase()
+      map.set(key, [...(map.get(key) ?? []), ...locals])
     }
+  }
+  return map
+}
+
+function expandFontCandidates(stack: string, aliases: Map<string, string[]>, depth = 0): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  const add = (name: string) => {
+    const k = name.toLowerCase()
+    if (!seen.has(k)) { seen.add(k); out.push(name) }
+  }
+  for (const raw of splitFontList(stack)) {
+    const quoted = (raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))
+    const lowerRaw = raw.toLowerCase()
+    if (!quoted && lowerRaw === 'fangsong') { add('FangSong'); continue }
     if (!quoted && GENERIC_KEYWORDS.has(lowerRaw)) continue
     const name = (quoted ? raw.slice(1, -1) : raw).trim()
     const lower = name.toLowerCase()
     if (!name || lower.startsWith('-') || lower.startsWith('ui-') || lower === 'blinkmacsystemfont') continue
-    if (isFontAvailable(name) && !resolved.includes(name)) resolved.push(name)
+    const locals = depth < 3 ? aliases.get(lower) : undefined
+    if (locals?.length) {
+      for (const sub of expandFontCandidates(locals.map((l) => `"${l}"`).join(', '), aliases, depth + 1)) add(sub)
+    } else {
+      add(name)
+    }
   }
-  return resolved.map((name) => `"${name}"`).join(', ')
+  return out
+}
+
+/**
+ * 用一次性的私有 @font-face（src: local("...")）探测 OS 真实安装的字体。
+ *
+ * 为什么不直接测 family 名：canvas/document.fonts 会命中 @font-face 的 url() 网络字体或
+ * local() 别名，且网络字体没加载完时测宽不稳定。用 src: local(name) 强制只查 OS 本地字体，
+ * 再 await document.fonts.load 完成后，用不存在的字体名作基线测拉丁与 CJK 字宽是否来自它。
+ */
+async function probeLocalFonts(names: string[]): Promise<Map<string, LocalFontCaps>> {
+  const result = new Map<string, LocalFontCaps>()
+  const missing: string[] = []
+  const seen = new Set<string>()
+  for (const name of names) {
+    const key = name.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    const hit = localFontCapsCache.get(key)
+    if (hit) result.set(key, hit)
+    else missing.push(name)
+  }
+  if (!missing.length || !document.fonts) return result
+
+  const style = document.createElement('style')
+  style.setAttribute('data-colamd-font-probe', '1')
+  const refPool = ['Georgia', 'Courier New', 'Times New Roman', 'Consolas', 'SimSun', 'Microsoft YaHei', 'Songti SC', 'PingFang SC']
+  let refIdx = 0
+  const refAlias = (family: string) => {
+    const alias = `__colamd_ref_${refIdx++}__`
+    style.textContent += `@font-face { font-family: "${alias}"; src: local("${family}"); }\n`
+    return alias
+  }
+  // 双参考判别：X 若覆盖样本，全部用 X 绘制（与参考 A/B 无关）→ 两次哈希相等；缺字才会分别落到 A/B。
+  const latinPairNames = [['Georgia', 'Courier New'], ['Times New Roman', 'Consolas']]
+  const cjkPairNames = [['SimSun', 'Microsoft YaHei'], ['Songti SC', 'PingFang SC']]
+  const refAliases = new Map<string, string>()
+  for (const fam of refPool) if (!refAliases.has(fam)) refAliases.set(fam, refAlias(fam))
+
+  const aliases = missing.map((name, i) => {
+    const alias = `__colamd_local_${i}__`
+    const clean = name.replace(/["\\]/g, '')
+    style.textContent += `@font-face { font-family: "${alias}"; src: local("${clean}"); }\n`
+    return { name, key: name.toLowerCase(), alias }
+  })
+  let timedOut = false
+  try {
+    document.head.appendChild(style)
+    const loadOnce = async (alias: string) => {
+      try {
+        const loaded = await Promise.race([
+          document.fonts.load(`64px "${alias}"`, 'Aa中文'),
+          sleepMs(4000).then(() => { timedOut = true; return null }),
+        ])
+        return Array.isArray(loaded) && loaded.length > 0
+      } catch {
+        return false
+      }
+    }
+    const loadOne = async (alias: string) => (await loadOnce(alias)) || (await loadOnce(alias))
+    const loadedFlags = await Promise.all(aliases.map((a) => loadOne(a.alias)))
+    await Promise.all(Array.from(refAliases.values()).map(loadOne))
+
+    const canvas = document.createElement('canvas')
+    canvas.width = 1200
+    canvas.height = 96
+    const ctx = canvas.getContext('2d')
+    const hashOf = (fontStack: string, sample: string): number => {
+      if (!ctx) return 0
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      ctx.fillStyle = '#000'
+      ctx.textBaseline = 'top'
+      ctx.font = `64px ${fontStack}`
+      ctx.fillText(sample, 2, 4)
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+      let h = 2166136261
+      for (let p = 3; p < data.length; p += 4) {
+        h ^= data[p]!
+        h = Math.imul(h, 16777619)
+      }
+      return h >>> 0
+    }
+    const latinSample = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm0123456789'
+    const cjkSample = '中文汉字测试仿宋黑体宋體寫作標題'
+    const pickPair = (pairs: string[][], sample: string) => {
+      for (const [pa, pb] of pairs) {
+        const a = refAliases.get(pa!)
+        const b = refAliases.get(pb!)
+        if (!a || !b) continue
+        const ha = hashOf(`"${a}"`, sample)
+        const hb = hashOf(`"${b}"`, sample)
+        if (ha !== hb) return { a, b }
+      }
+      return null
+    }
+    const latinPair = pickPair(latinPairNames, latinSample)
+    const cjkPair = pickPair(cjkPairNames, cjkSample)
+
+    aliases.forEach(({ key, alias }, i) => {
+      const loadedOk = loadedFlags[i] === true
+      const covers = (pair: { a: string; b: string } | null, sample: string) => {
+        if (!pair) return loadedOk
+        const ha = hashOf(`"${alias}", "${pair.a}"`, sample)
+        const hb = hashOf(`"${alias}", "${pair.b}"`, sample)
+        return ha === hb
+      }
+      const latin = loadedOk && covers(latinPair, latinSample)
+      const cjk = loadedOk && covers(cjkPair, cjkSample)
+      const caps: LocalFontCaps = { installed: loadedOk && (latin || cjk), latin, cjk }
+      result.set(key, caps)
+      if (!timedOut) localFontCapsCache.set(key, caps)
+    })
+  } catch {
+    for (const name of missing) {
+      if (!result.has(name.toLowerCase())) result.set(name.toLowerCase(), { installed: false, latin: false, cjk: false })
+    }
+  } finally {
+    style.remove()
+  }
+  return result
+}
+
+/**
+ * Word 中英文字体统一规则：把 CSS 字体栈转成 Word 的「西文 + 中文」双槽字体栈。
+ *
+ * 1. 展开纯 local() 的 @font-face 别名，裸 fangsong 通用关键字映射为 FangSong；
+ * 2. 只保留本机 OS 实际安装的实体字体（src: local() 探针验证），并按字形覆盖区分拉丁与 CJK；
+ * 3. 各自按原栈顺序回退：西文槽取第一个本机且覆盖拉丁字形的字体，中文槽取第一个本机且覆盖
+ *    CJK 字形的字体。返回 "拉丁字体", "中文字体" 给主进程拆成 w:ascii 与 w:eastAsia。
+ */
+async function resolveWordFontStack(stack: string): Promise<string> {
+  const expanded = expandFontCandidates(stack, localAliasFaces())
+  const caps = await probeLocalFonts(expanded)
+  const capOf = (name: string) => caps.get(name.toLowerCase())
+  const latin = expanded.find((n) => { const c = capOf(n); return c?.installed && c.latin })
+  const cjk = expanded.find((n) => { const c = capOf(n); return c?.installed && c.cjk })
+  if (latin && cjk) return latin === cjk ? `"${latin}"` : `"${latin}", "${cjk}"`
+  if (latin) return `"${latin}"`
+  if (cjk) return `"${cjk}"`
+  return ''
 }
 
 interface EditorTypography {
@@ -273,7 +411,7 @@ interface EditorTypographyTableBorders {
  * 源码模式下 `.cm-content` 会被等宽字体规则接管，读取期间临时摘掉 `source-mode` 并在
  * finally 还原（同一帧内完成，不会画到屏幕上）。
  */
-function editorTypography(backgroundHex: string): EditorTypography {
+async function editorTypography(backgroundHex: string): Promise<EditorTypography> {
   const editor = document.getElementById('editor')
   const fallbackBody: EditorTypography = {
     fontStack: getComputedStyle(document.body).fontFamily,
@@ -329,7 +467,7 @@ function editorTypography(backgroundHex: string): EditorTypography {
   try {
     editor.appendChild(probe)
     const computed = getComputedStyle(probe)
-    const fontStack = availableFontStack(computed.fontFamily)
+    const rawBodyFontStack = computed.fontFamily
     const bodySize = positivePx(computed.fontSize) ?? 16
     const lineHeightPx = positivePx(computed.lineHeight)
     const lineHeight = lineHeightPx !== null ? lineHeightPx / bodySize : 1.75
@@ -357,7 +495,7 @@ function editorTypography(backgroundHex: string): EditorTypography {
         headingLineHeights.push([1.25, 1.3, 1.4, 1.5, 1.5, 1.5][i]!)
         headingColors.push('24292F')
       }
-      headingFontStacks.push(availableFontStack(cs.fontFamily))
+      headingFontStacks.push(cs.fontFamily)
       headingAligns.push(alignToken(cs.textAlign))
       const hb = borderToken(cs, 'Bottom', backgroundHex)
       headingBorderBottoms.push(hb.style === 'none' ? null : hb)
@@ -396,7 +534,7 @@ function editorTypography(backgroundHex: string): EditorTypography {
     const quoteSizeScale = sizeScale(quoteCs, bodySize)
     const quoteColor = painted(quoteCs.color, backgroundHex) ?? undefined
     const quoteItalic = quoteCs.fontStyle === 'italic'
-    const quoteFontStack = availableFontStack(quoteCs.fontFamily)
+    const rawQuoteFontStack = quoteCs.fontFamily
     const quoteBorderLeftPx = positivePx(quoteCs.borderLeftWidth)
     const quoteBorderSize = quoteBorderLeftPx !== null && quoteCs.borderLeftStyle !== 'none'
       ? Math.max(2, Math.round(quoteBorderLeftPx * 6))
@@ -419,15 +557,23 @@ function editorTypography(backgroundHex: string): EditorTypography {
     const headerBottom = borderToken(thCellCs, 'Bottom', backgroundHex)
     const vaRaw = tdCell0Cs.verticalAlign
 
+    // 同步 DOM 读取全部完成后再解析字体：按栈序把纯 local() 别名展开并用 OS 本地探针验证，
+    // 拉丁槽与中文槽分别取第一个本机已安装且字形覆盖匹配的字体。
+    const fontStack = await resolveWordFontStack(rawBodyFontStack)
+    const monoStack = await resolveWordFontStack(codeCs.fontFamily)
+    const resolvedHeadingFontStacks: string[] = []
+    for (const rawStack of headingFontStacks) resolvedHeadingFontStacks.push(await resolveWordFontStack(rawStack))
+    const quoteFontStack = await resolveWordFontStack(rawQuoteFontStack)
+
     return {
       fontStack,
-      monoStack: availableFontStack(codeCs.fontFamily),
+      monoStack,
       bodySize,
       lineHeight,
       headingScales: headingsOk ? headingScales : undefined,
       headingLineHeights: headingsOk ? headingLineHeights : undefined,
       headingColors: headingsOk ? headingColors : undefined,
-      headingFontStacks,
+      headingFontStacks: resolvedHeadingFontStacks,
       headingAligns,
       headingBorderBottoms,
       headingSpaceBeforePx,
@@ -477,14 +623,14 @@ function editorTypography(backgroundHex: string): EditorTypography {
 }
 
 /** 读出当前主题的 Word 样式：页面背景、调色板、字体、字号与行高都跟当前预览保持一致。 */
-export function readDocxStyle() {
+export async function readDocxStyle() {
   const computed = getComputedStyle(document.body)
   const token = (name: string): string => computed.getPropertyValue(name).trim()
 
   // 与 PDF 的 @page { background: bodyBg } 同一来源：取 body 的实际背景色。
   // 页面底色跟随主题后，正文/标题/代码颜色也用主题自己的配色，暗色主题才不会深底深字。
   const background = painted(computed.backgroundColor) ?? color(token('--bg-color'), 'FFFFFF')
-  const typography = editorTypography(background)
+  const typography = await editorTypography(background)
   const palette: Palette = {
     text: color(token('--text-color'), LIGHT.text),
     secondaryText: color(token('--text-secondary') || token('--text-muted'), LIGHT.secondaryText),

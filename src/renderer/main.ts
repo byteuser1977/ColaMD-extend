@@ -2100,7 +2100,7 @@ async function init(): Promise<void> {
     // Diagrams are drawn again for the page rather than reused from the screen
     // (src/renderer/editor/mermaid-export.ts), so this awaits a render per
     // diagram before the save dialog opens.
-    const style = readDocxStyle()
+    const style = await readDocxStyle()
     // HTML 块先截成图片；之后的公式扫描基于替换过的文本，偏移量才不会错位。
     const html = await markdownWithHtmlImages(getContent(), `#${style.text}`, currentFileUrl)
     const math = await markdownWithMathImages(html.content, isChinese(), `#${style.text}`)
