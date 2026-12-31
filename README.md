@@ -159,6 +159,7 @@ ColaMD will keep growing as a focused, free Markdown editor:
 - v2.0.3: Find & replace, UI language switch, large-document source-mode fallback, update download progress with retry, and differential (blockmap) updates
 - v2.8.4: Faster editing, search and word counts for long documents, outline tracking while scrolling, reliable slide breaks in exported PDFs, and fixes for table input and export. The extend fork also keeps exported fonts in sync with the editor theme (including reloading edited custom themes) and installs the Windows build for all users without asking.
 - v2.8.5 brings faster editing in long lists and block quotes, more predictable paragraph breaks and table navigation, and less white flash when opening a window with a built-in theme. The extend fork also keeps the official website sources in `site/`.
+- v2.8.6 aligns Word and PDF export with theme styling and page geometry: theme background colors, per-component line heights and font sizes read from editor computed styles, real theme table borders, and unified A4 margins (15mm top/bottom, 20mm left/right). A unified CJK/Latin font rule expands CSS local() aliases, skips uninstalled fonts, and picks locally installed Latin and CJK fonts separately for Word's font slots.
 - Future: More themes, editor integrations, and smoother Markdown workflows
 
 ## License
