@@ -23,6 +23,7 @@ import {
   TableLayoutType,
   TableRow,
   TextRun,
+  VerticalAlign,
   WidthType,
   type IParagraphOptions,
   type IRunStylePropertiesOptions,
@@ -33,12 +34,19 @@ import {
 type FontSlots = { ascii: string; hAnsi: string; eastAsia: string; cs: string }
 interface ImageBox { width: number; height: number }
 
-// 与 PDF 导出的 @page { margin: 20mm 18mm }、A4 纸完全一致：Word 原先默认 Letter + 1 英寸
-// 页边距，版心宽度、换行位置与图片最大宽度都与 PDF 不同。
+// 与 PDF 导出的 @page { margin: 15mm 20mm }、A4 纸完全一致（打印时 .cm-content 上/左/右内边距清零）。
 const PAGE_WIDTH_TWIPS = 11906
 const PAGE_HEIGHT_TWIPS = 16838
-const PAGE_MARGIN_TWIPS = { top: 1134, right: 1020, bottom: 1134, left: 1020 }
+const PAGE_MARGIN_TWIPS = { top: 850, right: 1134, bottom: 850, left: 1134 }
 const CONTENT_WIDTH_TWIPS = PAGE_WIDTH_TWIPS - PAGE_MARGIN_TWIPS.left - PAGE_MARGIN_TWIPS.right
+
+export interface DocxBorderToken {
+  style: 'single' | 'double' | 'dashed' | 'dotted' | 'none'
+  size: number
+  color: string
+}
+
+type DocxMargins = { top: number; bottom: number; left: number; right: number }
 
 // 主题令牌。颜色一律不带 `#`；字体是 CSS 字体栈，落到 Word 前会挑一个具体字体名。
 // 形状与 src/preload/index.ts 的 DocxStyle 保持一致。
@@ -70,6 +78,37 @@ export interface DocxStyle {
   inlineCodeSizeScale?: number
   strongColor?: string
   inlineCodeColor?: string
+  paragraphGapPx?: number
+  textIndentPx?: number
+  listLineTwips?: number
+  listSizeScale?: number
+  quoteLineTwips?: number
+  quoteSizeScale?: number
+  quoteColor?: string
+  quoteItalic?: boolean
+  quoteFontStack?: string
+  quoteBorderSize?: number
+  quoteIndentTwips?: number
+  headingFontStacks?: string[]
+  headingAligns?: string[]
+  headingBorderBottoms?: (DocxBorderToken | null)[]
+  headingSpaceBeforePx?: number[]
+  headingSpaceAfterPx?: number[]
+  tableCellLineTwips?: number
+  tableCellSizeScale?: number
+  tableHeaderSizeScale?: number
+  tableHeaderBorderBottom?: DocxBorderToken | null
+  tableBorders?: {
+    top: DocxBorderToken
+    bottom: DocxBorderToken
+    left: DocxBorderToken
+    right: DocxBorderToken
+    insideHorizontal: DocxBorderToken
+    insideVertical: DocxBorderToken
+  }
+  tableCellMarginsTwips?: DocxMargins
+  tableHeaderMarginsTwips?: DocxMargins
+  tableVerticalAlign?: string
 }
 
 export interface DocxExportInput {
@@ -113,8 +152,17 @@ interface DocxContext {
   monoFont: string
   bodyFontSlots: FontSlots
   monoFontSlots: FontSlots
+  headingFontSlots: FontSlots[]
+  quoteFontSlots: FontSlots
   bodySizeHalf: number
   paragraphLine: number
+  listLine: number
+  listSizeHalf: number
+  quoteLine: number
+  quoteSizeHalf: number
+  tableCellLine: number
+  tableCellSizeHalf: number
+  tableHeaderSizeHalf: number
   codeSizeHalf: number
   /** 脚注标识 → Word 脚注 id，按正文首次引用的顺序编号。 */
   footnoteIds: Map<string, number>
@@ -153,6 +201,59 @@ function colorArray(value: unknown, length: number): string[] | undefined {
   if (!Array.isArray(value) || value.length < length) return undefined
   const items = value.slice(0, length).map((entry) => hexColor(entry, ''))
   return items.some((entry) => !entry) ? undefined : items
+}
+
+function stringArray(value: unknown, length: number): string[] | undefined {
+  if (!Array.isArray(value) || value.length < length) return undefined
+  const items = value.slice(0, length).map((entry) => typeof entry === 'string' ? entry.trim() : '')
+  return items.some((entry) => !entry) ? undefined : items
+}
+
+function optionalNumber(value: unknown, min: number, max: number): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : undefined
+}
+
+function borderTokenOf(value: unknown): DocxBorderToken | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const raw = value as Record<string, unknown>
+  const style = raw.style
+  if (style !== 'single' && style !== 'double' && style !== 'dashed' && style !== 'dotted' && style !== 'none') return undefined
+  const size = optionalNumber(raw.size, 0, 96)
+  if (size === undefined) return undefined
+  return { style, size: Math.round(size), color: hexColor(raw.color, 'D0D7DE') }
+}
+
+function borderTokenOrNullArray(value: unknown, length: number): (DocxBorderToken | null)[] | undefined {
+  if (!Array.isArray(value) || value.length < length) return undefined
+  const items = value.slice(0, length).map((entry): DocxBorderToken | null | undefined => {
+    if (entry === null) return null
+    return borderTokenOf(entry)
+  })
+  return items.some((entry) => entry === undefined) ? undefined : (items as (DocxBorderToken | null)[])
+}
+
+function marginsOf(value: unknown): DocxMargins | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const raw = value as Record<string, unknown>
+  const top = optionalNumber(raw.top, 0, 2000)
+  const bottom = optionalNumber(raw.bottom, 0, 2000)
+  const left = optionalNumber(raw.left, 0, 2000)
+  const right = optionalNumber(raw.right, 0, 2000)
+  if (top === undefined || bottom === undefined || left === undefined || right === undefined) return undefined
+  return { top: Math.round(top), bottom: Math.round(bottom), left: Math.round(left), right: Math.round(right) }
+}
+
+function tableBordersOf(value: unknown): DocxStyle['tableBorders'] {
+  if (!value || typeof value !== 'object') return undefined
+  const raw = value as Record<string, unknown>
+  const top = borderTokenOf(raw.top)
+  const bottom = borderTokenOf(raw.bottom)
+  const left = borderTokenOf(raw.left)
+  const right = borderTokenOf(raw.right)
+  const insideHorizontal = borderTokenOf(raw.insideHorizontal)
+  const insideVertical = borderTokenOf(raw.insideVertical)
+  if (!top || !bottom || !left || !right || !insideHorizontal || !insideVertical) return undefined
+  return { top, bottom, left, right, insideHorizontal, insideVertical }
 }
 
 /**
@@ -226,7 +327,39 @@ function normalizeStyle(raw: unknown): DocxStyle {
     inlineCodeSizeScale: numberValue(source.inlineCodeSizeScale, 0.875, 0.4, 2),
     strongColor: typeof source.strongColor === 'string' && source.strongColor.trim() ? hexColor(source.strongColor, '') || undefined : undefined,
     inlineCodeColor: typeof source.inlineCodeColor === 'string' && source.inlineCodeColor.trim() ? hexColor(source.inlineCodeColor, '') || undefined : undefined,
+    paragraphGapPx: optionalNumber(source.paragraphGapPx, 0, 200),
+    textIndentPx: optionalNumber(source.textIndentPx, 0, 300),
+    listLineTwips: optionalNumber(source.listLineTwips, 20, 2000),
+    listSizeScale: optionalNumber(source.listSizeScale, 0.4, 3),
+    quoteLineTwips: optionalNumber(source.quoteLineTwips, 20, 2000),
+    quoteSizeScale: optionalNumber(source.quoteSizeScale, 0.4, 3),
+    quoteColor: typeof source.quoteColor === 'string' && source.quoteColor.trim() ? hexColor(source.quoteColor, '') || undefined : undefined,
+    quoteItalic: typeof source.quoteItalic === 'boolean' ? source.quoteItalic : undefined,
+    quoteFontStack: typeof source.quoteFontStack === 'string' && source.quoteFontStack.trim() ? source.quoteFontStack.trim() : undefined,
+    quoteBorderSize: optionalNumber(source.quoteBorderSize, 2, 96),
+    quoteIndentTwips: optionalNumber(source.quoteIndentTwips, 0, 2000),
+    headingFontStacks: stringArray(source.headingFontStacks, 6),
+    headingAligns: stringArray(source.headingAligns, 6),
+    headingBorderBottoms: borderTokenOrNullArray(source.headingBorderBottoms, 6),
+    headingSpaceBeforePx: headingSpaceArray(source.headingSpaceBeforePx, 6),
+    headingSpaceAfterPx: headingSpaceArray(source.headingSpaceAfterPx, 6),
+    tableCellLineTwips: optionalNumber(source.tableCellLineTwips, 20, 2000),
+    tableCellSizeScale: optionalNumber(source.tableCellSizeScale, 0.4, 3),
+    tableHeaderSizeScale: optionalNumber(source.tableHeaderSizeScale, 0.4, 3),
+    tableHeaderBorderBottom: source.tableHeaderBorderBottom === null ? null : borderTokenOf(source.tableHeaderBorderBottom),
+    tableBorders: tableBordersOf(source.tableBorders),
+    tableCellMarginsTwips: marginsOf(source.tableCellMarginsTwips),
+    tableHeaderMarginsTwips: marginsOf(source.tableHeaderMarginsTwips),
+    tableVerticalAlign: source.tableVerticalAlign === 'center' || source.tableVerticalAlign === 'bottom' || source.tableVerticalAlign === 'top'
+      ? source.tableVerticalAlign
+      : undefined,
   }
+}
+
+function headingSpaceArray(value: unknown, length: number): number[] | undefined {
+  if (!Array.isArray(value) || value.length < length) return undefined
+  const items = value.slice(0, length).map((entry) => optionalNumber(entry, 0, 300))
+  return items.some((entry) => entry === undefined) ? undefined : (items as number[])
 }
 
 /**
@@ -236,16 +369,64 @@ function normalizeStyle(raw: unknown): DocxStyle {
  * 先按平台偏好挑，挑不到再用第一个具体字体族；`serif`/`sans-serif` 这类通用名
  * 不能直接交给 Word。
  */
-function fontName(stack: string, mono: boolean): string {
-  const generic = new Set([
-    'serif', 'sans-serif', 'monospace', 'system-ui', 'ui-sans-serif', 'ui-monospace',
-    'cursive', 'fantasy', '-apple-system', 'blinkmacsystemfont',
-  ])
-  const families = stack
-    .split(',')
-    .map((family) => family.trim().replace(/^["']|["']$/g, ''))
-    .filter((family) => family !== '' && !generic.has(family.toLowerCase()))
+function splitFontStack(value: string): string[] {
+  const parts: string[] = []
+  let current = ''
+  let quote: string | null = null
+  let depth = 0
+  for (let i = 0; i < value.length; i += 1) {
+    const ch = value[i]!
+    if (quote) {
+      current += ch
+      if (ch === quote) quote = null
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch
+      current += ch
+      continue
+    }
+    if (ch === '(') depth += 1
+    else if (ch === ')' && depth > 0) depth -= 1
+    if (ch === ',' && depth === 0) {
+      parts.push(current)
+      current = ''
+    } else {
+      current += ch
+    }
+  }
+  parts.push(current)
+  return parts
+}
 
+const GENERIC_FONT_FAMILIES = new Set([
+  'serif', 'sans-serif', 'monospace', 'system-ui', 'ui-sans-serif', 'ui-serif',
+  'ui-monospace', 'ui-rounded', 'cursive', 'fantasy', 'emoji', 'math', 'fangsong',
+])
+
+// 区域后缀按整词匹配（SC/TC/JP/KR/GB 等），避免把拉丁字体名里的 sc/tc 子串误判成中文字体。
+const CJK_FONT_RE =
+  /(?:\b(?:sc|tc|hk|jp|kr|cjk|gb)\b|simsun|nsimsun|simhei|simkai|fangsong|kaiti|yahei|dengxian|jhenghei|mingliu|pmingliu|youyuan|stkaiti|stsong|stheiti|stxihei|stfangsong|songti|heiti|pingfang|hiragino|yuanti|weibei|wawati|lantinghei|hannotate|hanzipen|xingkai|baoli|libian|source[- ]han|noto (?:sans|serif) (?:sc|tc|hk|jp|kr|cjk)|noto sans mono cjk|lxgw|wenkai|yozai|sarasa|klee|fandol|wenquanyi|alimama|fangyuan|zcool|harmonyos|mi sans|oppo ?sans|vivo ?sans|smiley sans|meiryo|yu gothic|ms gothic|malgun|batang|gulim|dotum|宋|黑|楷|仿宋|雅黑|等线|华文|方正|思源|站酷)/i
+
+function concreteFamilies(stack: string): string[] {
+  const families: string[] = []
+  for (const raw of splitFontStack(stack)) {
+    const trimmed = raw.trim()
+    if (!trimmed) continue
+    const quoted = (trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))
+    const family = (quoted ? trimmed.slice(1, -1) : trimmed).trim()
+    if (!family) continue
+    const lower = family.toLowerCase()
+    if (lower.startsWith('-') || lower.startsWith('ui-') || lower === 'blinkmacsystemfont') continue
+    // 只有未加引号的 generic 关键字才跳过：带引号的 "Fangsong" 是 Windows 字体名。
+    if (!quoted && GENERIC_FONT_FAMILIES.has(lower)) continue
+    families.push(family)
+  }
+  return families
+}
+
+function fontName(stack: string, mono: boolean): string {
+  const families = concreteFamilies(stack)
   const platform = process.platform
   const preferred = mono
     ? platform === 'win32'
@@ -254,15 +435,17 @@ function fontName(stack: string, mono: boolean): string {
         ? ['menlo', 'sf mono', 'fira code', 'consolas']
         : ['dejavu sans mono', 'liberation mono', 'noto sans mono']
     : platform === 'win32'
-      ? ['segoe ui', 'microsoft yahei', 'noto sans']
+      ? ['segoe ui', 'helvetica neue', 'arial', 'georgia']
       : platform === 'darwin'
         ? ['helvetica neue', 'helvetica', 'noto sans']
         : ['noto sans', 'dejavu sans']
 
   for (const name of preferred) {
-    const hit = families.find((family) => family.toLowerCase() === name)
+    const hit = families.find((family) => family.toLowerCase() === name && !CJK_FONT_RE.test(family))
     if (hit) return hit
   }
+  const nonCjk = families.find((family) => !CJK_FONT_RE.test(family))
+  if (nonCjk) return nonCjk
   if (families[0]) return families[0]
   if (mono) return platform === 'win32' ? 'Consolas' : platform === 'darwin' ? 'Menlo' : 'DejaVu Sans Mono'
   return platform === 'win32' ? 'Segoe UI' : platform === 'darwin' ? 'Helvetica Neue' : 'Noto Sans'
@@ -270,15 +453,28 @@ function fontName(stack: string, mono: boolean): string {
 
 /** 字体槽位：ascii/hAnsi/cs 用西文/等宽字体，eastAsia 单独给中文字体，避免中文落进西文字体槽。 */
 function fontSlotsOf(stack: string, ascii: string): FontSlots {
-  const families = stack
-    .split(',')
-    .map((family) => family.trim().replace(/^["']|["']$/g, ''))
-    .filter(Boolean)
-  const cjkHit = families.find((family) =>
-    /(?:\b(?:sc|tc|cjk)\b|yahei|pingfang|simsun|simhei|noto sans (?:sc|cjk)|noto serif (?:sc|cjk)|wenkai|lxgw|宋|黑|雅黑|思源)/i.test(family)
-  )
+  const families = concreteFamilies(stack)
+  const cjkHit = families.find((family) => CJK_FONT_RE.test(family))
   const eastAsia = cjkHit ?? (process.platform === 'darwin' ? 'PingFang SC' : process.platform === 'win32' ? 'Microsoft YaHei' : 'Noto Sans CJK SC')
   return { ascii, hAnsi: ascii, eastAsia, cs: ascii }
+}
+
+function toDocxBorder(token: DocxBorderToken): { style: (typeof BorderStyle)[keyof typeof BorderStyle]; size: number; color: string } {
+  if (token.style === 'none' || token.size <= 0) return { style: BorderStyle.NONE, size: 0, color: 'auto' }
+  const style = token.style === 'double'
+    ? BorderStyle.DOUBLE
+    : token.style === 'dashed'
+      ? BorderStyle.DASHED
+      : token.style === 'dotted'
+        ? BorderStyle.DOTTED
+        : BorderStyle.SINGLE
+  return { style, size: token.size, color: token.color }
+}
+
+function verticalAlignOf(value: string | undefined) {
+  if (value === 'center') return VerticalAlign.CENTER
+  if (value === 'bottom') return VerticalAlign.BOTTOM
+  return VerticalAlign.TOP
 }
 
 function pageImageBox(): ImageBox {
@@ -640,15 +836,50 @@ function imageParagraph(node: MarkdownNode, context: DocxContext): Paragraph {
 function alignmentFor(align: string | null | undefined): (typeof AlignmentType)[keyof typeof AlignmentType] {
   if (align === 'center') return AlignmentType.CENTER
   if (align === 'right') return AlignmentType.RIGHT
+  if (align === 'justify') return AlignmentType.JUSTIFIED
   return AlignmentType.LEFT
 }
 
 function tableForNode(node: MarkdownNode, context: DocxContext): Table {
-  const border = { style: BorderStyle.SINGLE, size: 6, color: context.style.border }
+  const fallbackBorder = { style: BorderStyle.SINGLE, size: 6, color: context.style.border }
+  const tb = context.style.tableBorders
+  const tableBorders = tb
+    ? {
+        top: toDocxBorder(tb.top),
+        bottom: toDocxBorder(tb.bottom),
+        left: toDocxBorder(tb.left),
+        right: toDocxBorder(tb.right),
+        insideHorizontal: toDocxBorder(tb.insideHorizontal),
+        insideVertical: toDocxBorder(tb.insideVertical),
+      }
+    : {
+        top: fallbackBorder,
+        bottom: fallbackBorder,
+        left: fallbackBorder,
+        right: fallbackBorder,
+        insideHorizontal: fallbackBorder,
+        insideVertical: fallbackBorder,
+      }
+  const fallbackMargins = { top: 120, bottom: 120, left: 180, right: 180 }
+  const cellMargins = context.style.tableCellMarginsTwips ?? fallbackMargins
+  const headerMargins = context.style.tableHeaderMarginsTwips ?? cellMargins
+  const verticalAlign = verticalAlignOf(context.style.tableVerticalAlign)
+  const hbToken = context.style.tableHeaderBorderBottom
+  const headerBottom = hbToken !== undefined
+    ? (hbToken ? toDocxBorder(hbToken) : { style: BorderStyle.NONE, size: 0, color: 'auto' })
+    : null
+  const headerBordersFor = (cellIndex: number, columnCount: number) => {
+    if (!tb || !headerBottom) return undefined
+    return {
+      top: toDocxBorder(tb.top),
+      left: cellIndex === 0 ? toDocxBorder(tb.left) : toDocxBorder(tb.insideVertical),
+      right: cellIndex === columnCount - 1 ? toDocxBorder(tb.right) : toDocxBorder(tb.insideVertical),
+      bottom: headerBottom,
+    }
+  }
   const rows = node.children ?? []
   const columnCount = Math.max(1, ...rows.map((row) => row.children?.length ?? 0))
   const columnWidth = Math.floor(CONTENT_WIDTH_TWIPS / columnCount)
-  const cellMargins = { top: 120, bottom: 120, left: 180, right: 180 }
   // 表格内图片扣除本格左右内边距后再缩放，避免单元格图片把表格撑破版心。
   const cellImageBox: ImageBox = {
     width: Math.max(24, Math.floor((columnWidth - cellMargins.left - cellMargins.right) / 15) - 4),
@@ -659,28 +890,30 @@ function tableForNode(node: MarkdownNode, context: DocxContext): Table {
     columnWidths: Array.from({ length: columnCount }, () => columnWidth),
     // 固定表格布局：长代码/URL 不会把列宽撑破页面。
     layout: TableLayoutType.FIXED,
-    borders: {
-      top: border,
-      bottom: border,
-      left: border,
-      right: border,
-      insideHorizontal: border,
-      insideVertical: border,
-    },
+    borders: tableBorders,
     rows: rows.map((row, rowIndex) => new TableRow({
       // 表头在跨页时重复，并且带主题底色。
       tableHeader: rowIndex === 0,
       children: Array.from({ length: columnCount }, (_, cellIndex) => {
         const cell = row.children?.[cellIndex]
+        const isHeader = rowIndex === 0
+        const runBase: IRunStylePropertiesOptions = {
+          font: context.bodyFontSlots,
+          size: isHeader ? context.tableHeaderSizeHalf : context.tableCellSizeHalf,
+          ...(isHeader ? { bold: true } : {}),
+        }
         return new TableCell({
           width: { size: columnWidth, type: WidthType.DXA },
-          shading: rowIndex === 0 ? { fill: context.style.tableHeaderBackground } : undefined,
-          margins: cellMargins,
+          shading: isHeader ? { fill: context.style.tableHeaderBackground } : undefined,
+          ...(isHeader && headerBordersFor(cellIndex, columnCount)
+            ? { borders: headerBordersFor(cellIndex, columnCount) }
+            : {}),
+          margins: isHeader ? headerMargins : cellMargins,
+          verticalAlign,
           children: [new Paragraph({
             alignment: alignmentFor(node.align?.[cellIndex]),
-            // 原先单元格写死 line: 240 + AUTO（单倍行距），与正文 1.75 倍 CSS 行高脱节。
-            spacing: { before: 0, after: 0, line: context.paragraphLine, lineRule: LineRuleType.AT_LEAST },
-            children: inlineRuns(cell?.children, context, rowIndex === 0 ? { bold: true } : {}, cellImageBox),
+            spacing: { before: 0, after: 0, line: context.tableCellLine, lineRule: LineRuleType.AT_LEAST },
+            children: inlineRuns(cell?.children, context, runBase, cellImageBox),
           })],
         })
       }),
@@ -736,30 +969,35 @@ function codeParagraph(node: MarkdownNode, context: DocxContext, extra: IParagra
 /**
  * 引用块。
  *
- * 边框、底色、次要文字色都来自主题；每段独立成 `<w:p>`，段距按 document.css 的
- * `blockquote p { margin: 0.4em 0 }`，行距与正文同一 CSS 行高（AT_LEAST）。
- * 引用里的列表项、代码块与表格都按原顺序输出，不再把表格压成纯文本。
+ * 边框、底色、文字色、字号、斜体与行高都来自引用探针的 computed 值（与 PDF 同源）；
+ * 每段独立成 `<w:p>`。引用里的列表项、代码块与表格按原顺序输出。
  */
 function blockquoteNodes(
   node: MarkdownNode,
   context: DocxContext,
 ): Array<Paragraph | Table> {
   const quoteBorder = {
-    left: { color: context.style.blockquoteBorder, space: 12, style: BorderStyle.SINGLE, size: 24 },
+    left: { color: context.style.blockquoteBorder, space: 12, style: BorderStyle.SINGLE, size: context.style.quoteBorderSize ?? 24 },
   }
+  const quoteIndent = context.style.quoteIndentTwips ?? 240
   const quoteFrame: IParagraphOptions = {
     border: quoteBorder,
-    indent: { left: 240 },
+    indent: { left: quoteIndent },
     shading: context.style.blockquoteBackground ? { fill: context.style.blockquoteBackground } : undefined,
   }
-  const childStyle: IRunStylePropertiesOptions = { color: context.style.secondaryText, italics: true }
+  const childStyle: IRunStylePropertiesOptions = {
+    color: context.style.quoteColor ?? context.style.secondaryText,
+    italics: context.style.quoteItalic ?? true,
+    font: context.quoteFontSlots,
+    size: context.quoteSizeHalf,
+  }
   const outerBefore = emTwips(context.style.bodySize, 0.75)
   const outerAfter = emTwips(context.style.bodySize, 0.75)
   const innerGap = emTwips(context.style.bodySize, 0.4)
-  const lineSpacing = { line: context.paragraphLine, lineRule: LineRuleType.AT_LEAST }
+  const lineSpacing = { line: context.quoteLine, lineRule: LineRuleType.AT_LEAST }
   const output: Array<Paragraph | Table> = []
 
-  const pushQuoteParagraph = (children: ParagraphChild[], isFirst: boolean, isLast: boolean, indentLeft = 240) => {
+  const pushQuoteParagraph = (children: ParagraphChild[], isFirst: boolean, isLast: boolean, indentLeft = quoteIndent) => {
     output.push(new Paragraph({
       ...quoteFrame,
       indent: { left: indentLeft },
@@ -779,7 +1017,7 @@ function blockquoteNodes(
         const prefix = child.ordered ? `${start + index}. ` : '• '
         output.push(new Paragraph({
           ...quoteFrame,
-          indent: { left: 600, hanging: 240 },
+          indent: { left: quoteIndent + 360, hanging: 240 },
           spacing: { before: 0, after: innerGap, ...lineSpacing },
           children: [
             new TextRun({ text: prefix, ...childStyle }),
@@ -881,12 +1119,20 @@ function headingSpacing(level: number, context: DocxContext): ISpacingProperties
   const px = headingPx(level, context)
   const index = Math.max(1, Math.min(6, level)) - 1
   const ratio = context.style.headingLineHeights?.[index] ?? 1.35
+  const beforePx = context.style.headingSpaceBeforePx?.[index]
+  const afterPx = context.style.headingSpaceAfterPx?.[index]
   return {
-    before: emTwips(px, 1.4),
-    after: emTwips(px, 0.6),
+    before: beforePx !== undefined ? Math.round(beforePx * 15) : emTwips(px, 1.4),
+    after: afterPx !== undefined ? Math.round(afterPx * 15) : emTwips(px, 0.6),
     line: Math.max(20, Math.round(px * ratio * 15)),
     lineRule: LineRuleType.AT_LEAST,
   }
+}
+
+function headingBorderFor(level: number, context: DocxContext): IParagraphOptions['border'] {
+  const token = context.style.headingBorderBottoms?.[Math.max(1, Math.min(6, level)) - 1]
+  if (!token || token.style === 'none') return undefined
+  return { bottom: { ...toDocxBorder(token), space: 4 } }
 }
 
 function blockNodes(
@@ -901,12 +1147,16 @@ function blockNodes(
     const topFlush = listDepth === 0 && !insideListItem && output.length === 0
     if (node.type === 'heading') {
       const depth = node.depth ?? 1
+      const hIndex = Math.max(1, Math.min(6, depth)) - 1
+      const hAlign = context.style.headingAligns?.[hIndex]
       output.push(new Paragraph({
         heading: headingForDepth(depth),
+        ...(hAlign ? { alignment: alignmentFor(hAlign) } : {}),
+        ...(headingBorderFor(depth, context) ? { border: headingBorderFor(depth, context) } : {}),
         // 对齐 CSS :first-child { margin-top: 0 }：文档第一个标题不顶出一大段空白。
         ...(topFlush ? { spacing: { ...headingSpacing(depth, context), before: 0 } } : {}),
         children: inlineRuns(node.children, context, {
-          font: context.bodyFontSlots,
+          font: context.headingFontSlots[hIndex] ?? context.bodyFontSlots,
           size: halfPoints(headingPx(depth, context)),
           bold: true,
           color: headingColorAt(depth, context),
@@ -914,12 +1164,22 @@ function blockNodes(
       }))
     } else if (node.type === 'paragraph') {
       const image = node.children?.length === 1 && node.children[0]?.type === 'image' ? node.children[0] : null
+      const indentTwips = context.style.textIndentPx && context.style.textIndentPx > 0
+        ? Math.round(context.style.textIndentPx * 15)
+        : undefined
       output.push(image
         ? imageParagraph(image, context)
         : new Paragraph({
-            // 段前 0、段后 0.75em，避免 Word 把相邻段落的 before+after 叠加成 1em 以上；
-            // 行距显式跟随 CSS 换算 twips（AT_LEAST）。
-            spacing: { before: 0, after: emTwips(context.style.bodySize, 0.75), line: context.paragraphLine, lineRule: LineRuleType.AT_LEAST },
+            // 段前 0、段后取段落 computed 间距（缺省 0.75em）；首行缩进与行距同 PDF 计算值（AT_LEAST）。
+            ...(indentTwips !== undefined ? { indent: { firstLine: indentTwips } } : {}),
+            spacing: {
+              before: 0,
+              after: context.style.paragraphGapPx !== undefined
+                ? Math.round(context.style.paragraphGapPx * 15)
+                : emTwips(context.style.bodySize, 0.75),
+              line: context.paragraphLine,
+              lineRule: LineRuleType.AT_LEAST,
+            },
             children: inlineRuns(node.children, context, { font: context.bodyFontSlots, size: context.bodySizeHalf, color: context.style.text }),
           }))
     } else if (node.type === 'image') {
@@ -940,25 +1200,27 @@ function blockNodes(
         const itemSpacing = {
           before: 0,
           after: emTwips(context.style.bodySize, 0.3),
-          line: context.paragraphLine,
+          line: context.listLine,
           lineRule: LineRuleType.AT_LEAST,
         }
+        const itemRunStyle: IRunStylePropertiesOptions = { font: context.bodyFontSlots, size: context.listSizeHalf }
         if (typeof item.checked === 'boolean') {
           // 任务项不参与编号，勾选框直接用编辑器里那两个字形。
           output.push(new Paragraph({
             children: [
               new TextRun({
                 text: item.checked ? '☑ ' : '☐ ',
+                ...itemRunStyle,
                 color: item.checked ? context.style.link : context.style.secondaryText,
               }),
-              ...inlineRuns(first?.children, context),
+              ...inlineRuns(first?.children, context, itemRunStyle),
             ],
             indent: { left: 360 + listDepth * 360, hanging: 240 },
             spacing: itemSpacing,
           }))
         } else {
           output.push(new Paragraph({
-            children: inlineRuns(first?.children, context),
+            children: inlineRuns(first?.children, context, itemRunStyle),
             numbering: node.ordered
               ? { reference: `ordered-${start}`, level: listDepth, instance: node.instance ?? 0 }
               : { reference: 'bullet', level: listDepth, instance: 0 },
@@ -1041,7 +1303,7 @@ function documentStyles(context: DocxContext) {
     const px = headingPx(level, context)
     return {
       // 显式写 font 槽位：否则 Word 内置 Heading 样式会用主题 majorHAnsi（Calibri Light / 等线）
-      run: { font, bold: true, color: headingColorAt(level, context), size: halfPoints(px) },
+      run: { font: context.headingFontSlots[level - 1] ?? font, bold: true, color: headingColorAt(level, context), size: halfPoints(px) },
       paragraph: {
         outlineLevel: level - 1,
         keepNext: true,
@@ -1096,17 +1358,32 @@ export async function markdownToDocx(input: DocxExportInput): Promise<Buffer> {
 
   const bodyFont = fontName(style.bodyFontStack, false)
   const monoFont = fontName(style.monoFontStack, true)
+  const quoteFont = style.quoteFontStack ? fontName(style.quoteFontStack, false) : bodyFont
+  const headingStacks = style.headingFontStacks
+  const paragraphLine = Math.max(20, Math.round(style.lineHeight * style.bodySize * 15))
+  const quoteSizePx = style.bodySize * (style.quoteSizeScale ?? 1)
   const context: DocxContext = {
     style,
     bodyFont,
     monoFont,
     bodyFontSlots: fontSlotsOf(style.bodyFontStack, bodyFont),
     monoFontSlots: fontSlotsOf(style.monoFontStack, monoFont),
+    headingFontSlots: headingStacks
+      ? headingStacks.map((stack) => fontSlotsOf(stack, fontName(stack, false)))
+      : Array.from({ length: 6 }, () => fontSlotsOf(style.bodyFontStack, bodyFont)),
+    quoteFontSlots: style.quoteFontStack ? fontSlotsOf(style.quoteFontStack, quoteFont) : fontSlotsOf(style.bodyFontStack, bodyFont),
     bodySizeHalf: halfPoints(style.bodySize),
     // 行距按编辑器 CSS 换算成绝对 twips（lineHeight × 字号 px，1px = 15 twips），
     // 全部配合 AT_LEAST 使用。AUTO 是「单倍行距的倍数」，会把字体自身的度量
     // （雅黑约 1.32em）再乘一遍，1.75 倍在 Word 里相当于编辑器的 2.1 倍以上。
-    paragraphLine: Math.max(20, Math.round(style.lineHeight * style.bodySize * 15)),
+    paragraphLine,
+    listLine: Math.max(20, Math.round(style.listLineTwips ?? paragraphLine)),
+    listSizeHalf: halfPoints(style.bodySize * (style.listSizeScale ?? 1)),
+    quoteLine: Math.max(20, Math.round(style.quoteLineTwips ?? paragraphLine)),
+    quoteSizeHalf: halfPoints(quoteSizePx),
+    tableCellLine: Math.max(20, Math.round(style.tableCellLineTwips ?? paragraphLine)),
+    tableCellSizeHalf: halfPoints(style.bodySize * (style.tableCellSizeScale ?? 1)),
+    tableHeaderSizeHalf: halfPoints(style.bodySize * (style.tableHeaderSizeScale ?? style.tableCellSizeScale ?? 1)),
     codeSizeHalf: halfPoints(style.bodySize * (style.codeSizeScale ?? 0.875)),
     footnoteIds,
     sourcePath: input.sourcePath,

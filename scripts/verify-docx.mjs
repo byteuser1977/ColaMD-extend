@@ -206,8 +206,8 @@ check('docx 包内所有 XML/rels 良构', Object.values(allOutXml).every(xmlWel
 check('正文/引用行距为 16×1.75=28px=420 twips 且 AT_LEAST，无 AUTO 行距残留',
   xml.includes('w:line="420"') && !xml.includes('w:lineRule="auto"'), xml.match(/<w:spacing[^>]*>/g)?.slice(0, 4).join(' '))
 check('代码行距 14px×1.6=22.4px=336 twips 且 AT_LEAST', xml.includes('w:line="336"') && xml.includes('w:lineRule="atLeast"'))
-check('页面为 A4 且页边距与 PDF 20mm/18mm 一致', xml.includes('<w:pgSz w:w="11906" w:h="16838"')
-  && /<w:pgMar(?=[^>]*w:top="1134")(?=[^>]*w:left="1020")/.test(xml), xml.match(/<w:pgSz[^>]*>|<w:pgMar[^>]*>/g)?.join(' '))
+check('页面为 A4 且页边距与 PDF 15mm/20mm 一致', xml.includes('<w:pgSz w:w="11906" w:h="16838"')
+  && /<w:pgMar(?=[^>]*w:top="850")(?=[^>]*w:left="1134")(?=[^>]*w:right="1134")/.test(xml), xml.match(/<w:pgSz[^>]*>|<w:pgMar[^>]*>/g)?.join(' '))
 check('正文字体带中文 eastAsia 槽位', fontSlots.some((slot) => /w:ascii="Segoe UI"/.test(slot) && /w:eastAsia="Microsoft YaHei"/.test(slot)))
 check('文档首块标题 spaceBefore=0', /<w:body>(<w:p>[\s\S]*?<\/w:p>)/.exec(xml)?.[1].includes('w:before="0"'))
 
@@ -249,11 +249,11 @@ const imgXml = imgAllXml['word/document.xml']
 const imgRels = imgAllXml['word/_rels/document.xml.rels']
 check('图片 docx XML 良构', Object.values(imgAllXml).every(xmlWellFormed))
 check('表格使用固定布局、版心 DXA 宽度，单元格行距 AT_LEAST 无 AUTO',
-  /<w:tblLayout(?=[^>]*w:type="fixed")/.test(imgXml) && /<w:tblW(?=[^>]*w:w="9866")/.test(imgXml)
+  /<w:tblLayout(?=[^>]*w:type="fixed")/.test(imgXml) && /<w:tblW(?=[^>]*w:w="9638")/.test(imgXml)
     && !imgXml.includes('w:lineRule="auto"'))
 const extents = [...imgXml.matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"\/>/g)].map((m) => ({ cx: Number(m[1]), cy: Number(m[2]) }))
-const contentWidthEmu = 9866 * 635
-const colWidthEmu = Math.floor(9866 / 2) * 635
+const contentWidthEmu = 9638 * 635
+const colWidthEmu = Math.floor(9638 / 2) * 635
 check('4 张图片都嵌成真实 drawing', extents.length >= 4, `extents=${extents.length}`)
 check('独立大图等比缩到版心宽度内', extents[0] && extents[0].cx > 0 && extents[0].cx <= contentWidthEmu && Math.abs(extents[0].cy / extents[0].cx - 0.5) < 0.01, JSON.stringify(extents[0]))
 check('徽章图包在超链接内且不丢周边文字、不退化成占位文本',
@@ -309,6 +309,100 @@ check('标题字号 30px→45 半磅、行高 563 twips、自定义颜色生效'
   bgXml.includes('w:sz w:val="45"') && bgXml.includes('w:line="563"') && bgXml.includes('w:color w:val="FFAA33"'),
   (bgXml.match(/<w:spacing[^>]*>/g) ?? []).slice(0, 2).join(' '))
 check('暗色背景下 XML 依然良构', Object.values(bgAll).every(xmlWellFormed))
+
+// 11. 字体栈解析：引号内含逗号不拆碎、CJK 与拉丁槽分离、sc/tc 裸子串不误判、带引号 generic 保留
+const fontCases = [
+  { name: '含逗号引号字体名', stack: '"Foo, Bar", "Noto Sans SC", serif', ascii: 'Foo, Bar', eastAsia: 'Noto Sans SC' },
+  { name: '中文排首位拉丁槽仍取拉丁', stack: '"LXGW WenKai", Georgia, serif', ascii: 'Georgia', eastAsia: 'LXGW WenKai' },
+  { name: '拉丁名含子串不误判 CJK', stack: '"Chakra Petch", "PinkScript", "PingFang SC", sans-serif', ascii: 'Chakra Petch', eastAsia: 'PingFang SC' },
+  { name: '带引号 FangSong 写入中文槽', stack: '"Fangsong", serif', eastAsia: 'Fangsong' },
+]
+for (const [index, fc] of fontCases.entries()) {
+  const fPath = join(WORK, `font-${index}.docx`)
+  writeFileSync(fPath, await markdownToDocx({ content: '字体测试', sourcePath: null, style: { bodyFontStack: fc.stack } }))
+  const fXml = (await readAllXml(fPath))['word/document.xml']
+  const slot = fXml.match(/<w:rFonts [^/>]*\/>/)?.[0] ?? ''
+  check(`字体栈解析：${fc.name}`,
+    (!fc.ascii || slot.includes(`w:ascii="${fc.ascii}"`)) && slot.includes(`w:eastAsia="${fc.eastAsia}"`), slot)
+}
+
+// 12. 分组件行距/字号/对齐/缩进与标题边框、字体槽
+const compPath = join(WORK, 'components.docx')
+writeFileSync(compPath, await markdownToDocx({
+  content: '# 标题\n\n正文段落\n\n- 列表一\n\n> 引用文字\n\n| H | I |\n|---|---|\n| A | B |\n',
+  sourcePath: null,
+  style: {
+    bodySize: 16,
+    lineHeight: 1.75,
+    paragraphGapPx: 8,
+    textIndentPx: 32,
+    listLineTwips: 360,
+    listSizeScale: 0.875,
+    quoteLineTwips: 390,
+    quoteSizeScale: 0.875,
+    quoteItalic: false,
+    quoteColor: '334455',
+    tableCellLineTwips: 345,
+    tableCellSizeScale: 0.875,
+    tableHeaderSizeScale: 1,
+    headingAligns: ['center', 'left', 'left', 'left', 'left', 'left'],
+    headingFontStacks: ['"Noto Serif SC", Georgia, serif', ...Array(5).fill('"LXGW WenKai", Georgia, serif')],
+    headingBorderBottoms: [{ style: 'single', size: 12, color: 'C44B2B' }, null, null, null, null, null],
+    headingSpaceBeforePx: [18, 16, 14, 12, 12, 12],
+    headingSpaceAfterPx: [6, 6, 5, 5, 5, 5],
+  },
+}))
+const compXml = (await readAllXml(compPath))['word/document.xml']
+const paraOf = (text) => compXml.match(new RegExp(`<w:p\\b(?:(?!</w:p>).)*${text}(?:(?!</w:p>).)*</w:p>`, 's'))?.[0] ?? ''
+const compH = paraOf('标题')
+const compP = paraOf('正文段落')
+const compLi = paraOf('列表一')
+const compQuote = paraOf('引用文字')
+const tcOf = (text) => compXml.match(new RegExp(`<w:tc>(?:(?!</w:tc>).)*?<w:t[^>]*>${text}</w:t>(?:(?!</w:tc>).)*</w:tc>`, 's'))?.[0] ?? ''
+const compTd = tcOf('A')
+const compTh = tcOf('H')
+check('标题居中带下边框与标题字体槽', compH.includes('w:val="center"') && compH.includes('w:color="C44B2B"')
+  && compH.includes('w:ascii="Georgia"') && compH.includes('w:eastAsia="Noto Serif SC"'), compH.slice(0, 500))
+check('正文首行缩进 32px=480 twips、段后 8px=120 twips、行高 420 AT_LEAST',
+  compP.includes('w:firstLine="480"') && compP.includes('w:after="120"') && compP.includes('w:line="420"'), compP.slice(0, 400))
+check('列表行距 360 twips、字号 14px→21 半磅',
+  compLi.includes('w:line="360"') && compLi.includes('w:lineRule="atLeast"') && compLi.includes('<w:sz w:val="21"/>'), compLi.slice(0, 400))
+check('引用行距 390 twips、字号 14px、非斜体、自定义颜色 334455',
+  compQuote.includes('w:line="390"') && compQuote.includes('<w:sz w:val="21"/>') && !/<w:i\/>/.test(compQuote) && compQuote.includes('w:val="334455"'), compQuote.slice(0, 500))
+check('表格数据格行距 345 twips、字号 14px（21 半磅），不套用正文 420',
+  compTd.includes('w:line="345"') && compTd.includes('w:lineRule="atLeast"') && compTd.includes('<w:sz w:val="21"/>'), compTd.slice(0, 400))
+check('表格表头字号独立取 tableHeaderSizeScale（16px→24 半磅）', compTh.includes('<w:sz w:val="24"/>'), compTh.slice(0, 400))
+
+// 13. 表格按主题真实边框：无竖线时 insideV/left 为 none，表头独立底边框、内边距与垂直居中
+const borderPath = join(WORK, 'borders.docx')
+writeFileSync(borderPath, await markdownToDocx({
+  content: '| 表头 | 第二列 |\n|---|---|\n| 甲 | 乙 |\n',
+  sourcePath: null,
+  style: {
+    tableBorders: {
+      top: { style: 'single', size: 12, color: '111111' },
+      bottom: { style: 'single', size: 12, color: '111111' },
+      left: { style: 'none', size: 0, color: 'D0D7DE' },
+      right: { style: 'none', size: 0, color: 'D0D7DE' },
+      insideHorizontal: { style: 'single', size: 6, color: '222222' },
+      insideVertical: { style: 'none', size: 0, color: 'D0D7DE' },
+    },
+    tableHeaderBorderBottom: { style: 'double', size: 8, color: 'C44B2B' },
+    tableCellMarginsTwips: { top: 100, bottom: 100, left: 160, right: 160 },
+    tableHeaderMarginsTwips: { top: 140, bottom: 140, left: 160, right: 160 },
+    tableVerticalAlign: 'center',
+  },
+}))
+const borderAll = await readAllXml(borderPath)
+const borderXml = borderAll['word/document.xml']
+const tblBordersXml = borderXml.match(/<w:tblBorders>[\s\S]*?<\/w:tblBorders>/)?.[0] ?? ''
+const headerTc = borderXml.match(/<w:tc>(?:(?!<\/w:tc>).)*?表头(?:(?!<\/w:tc>).)*<\/w:tc>/s)?.[0] ?? ''
+check('无竖线主题不画 insideV 与外左竖线',
+  tblBordersXml.includes('w:val="none"') && /<w:insideV [^>]*w:val="none"/.test(tblBordersXml) && /<w:left [^>]*w:val="none"/.test(tblBordersXml), tblBordersXml)
+check('表头独立双线下边框、内边距 140 与垂直居中',
+  headerTc.includes('w:val="double"') && headerTc.includes('w:color="C44B2B"') && /<w:top[^>]*w:w="140"/.test(headerTc) && headerTc.includes('<w:vAlign w:val="center"/>'), headerTc.slice(0, 600))
+check('数据格内边距 100、所有产物 XML 良构',
+  /<w:top[^>]*w:w="100"/.test(borderXml) && Object.values(borderAll).every(xmlWellFormed))
 
 rmSync(WORK, { recursive: true, force: true })
 console.log(`\n${passed} passed / ${failed} failed`)

@@ -106,7 +106,7 @@ function inspectPDF(file, testCase) {
   if (!(count > 0)) throw new Error('pdfinfo 没有返回有效页数')
   const paperHeight = Number(info.match(/^Page size:\s+[\d.]+ x ([\d.]+) pts/m)?.[1])
   if (!(paperHeight > 0)) throw new Error('pdfinfo 没有返回有效纸张高度')
-  printableHeight = Math.floor(paperHeight * 96 / 72 - 40 * 96 / 25.4)
+  printableHeight = Math.floor(paperHeight * 96 / 72 - 30 * 96 / 25.4)
   const text = execFileSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' })
   const pages = text.split('\f')
   if (pages.at(-1)?.trim() === '') pages.pop() // Poppler 最后一个分页符后的空字段不是一页
@@ -200,7 +200,7 @@ async function runCase(testCase) {
             const originalContent = document.querySelector('#editor .cm-content')
             const content = originalContent.cloneNode(false)
             originalContent.replaceWith(content)
-            // A4 297mm，产品上下页边距各 20mm。保留原始 padding-only 样本的底部留白。
+            // A4 297mm，产品上下页边距各 15mm。保留原始 padding-only 样本的底部留白。
             const height = ${printableHeight} + ${testCase.delta}
             content.style.setProperty('padding-top', '0px', 'important')
             if (!${!!testCase.keepPadding}) content.style.setProperty('padding-bottom', '0px', 'important')

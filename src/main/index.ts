@@ -1371,7 +1371,7 @@ ipcMain.handle('export-pdf', async (event) => {
         /* The margins are the page's, so they repeat, and the page carries the
            theme background: without it the margin area stays paper white and a
            warm or dark theme ends up with a bright frame around every page. */
-        @page { margin: 20mm 18mm; background: ${background}; }
+        @page { margin: 15mm 20mm; background: ${background}; }
         html, body, #editor { height: auto !important; overflow: visible !important; background: ${background} !important; }
         /* 光标与选区是编辑器的东西，不是文档的内容。 */
         .cm-cursor, .cm-cursorLayer, .cm-selectionLayer, .cm-selectionBackground { display: none !important; }
@@ -1392,7 +1392,8 @@ ipcMain.handle('export-pdf', async (event) => {
       spacingCSSKey = await win.webContents.insertCSS(
         `@media print {
           #editor { margin: 0 !important; padding: 0 !important; }
-          #editor .cm-content { margin-bottom: 0 !important; padding-bottom: 0 !important; }
+          /* 上/左/右内边距与列宽上限交给 @page 页边距：纸面版心与 Word 一致（上下 15mm、左右 20mm、宽 170mm）。 */
+          #editor .cm-content { margin-bottom: 0 !important; padding-bottom: 0 !important; padding-top: 0 !important; padding-left: 0 !important; padding-right: 0 !important; width: 100% !important; max-width: none !important; }
         }`,
         { cssOrigin: 'user' }
       )

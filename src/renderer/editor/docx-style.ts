@@ -1,8 +1,15 @@
 // Word 导出用的样式令牌。
 //
 // Word 没有 CSS：颜色、背景、字体、字号与行高必须在生成 docx 时写成显式样式。
-// 这里把当前主题实际算出来的 computed 值读出来交给主进程（页面背景与 PDF 的
-// @page 背景一致，文字与底纹配色同主题；代码块/表格等组件底色单独着色保证对比度）。
+// 这里把当前主题实际算出来的 computed 值读出来交给主进程。桌面 PDF 打印的就是
+// 编辑器窗口本身（.cm-content + .cm-md-*），所以探针直接挂在 #editor 下的隐藏
+// .cm-content 里，读到什么行高/字号/颜色，PDF 和 Word 就是同一套。
+
+export interface DocxBorderToken {
+  style: 'single' | 'double' | 'dashed' | 'dotted' | 'none'
+  size: number
+  color: string
+}
 
 /** 主题色板。字段与 preload 的 DocxStyle 对齐，调用处的类型检查会兜底。 */
 interface Palette {
@@ -62,28 +69,128 @@ function color(value: string, fallback: string): string {
   return painted(value) ?? fallback
 }
 
+function positivePx(raw: string): number | null {
+  const px = Number.parseFloat(raw)
+  return Number.isFinite(px) && px > 0 ? px : null
+}
+
+function nonNegativePx(raw: string): number {
+  const px = Number.parseFloat(raw)
+  return Number.isFinite(px) && px >= 0 ? px : 0
+}
+
+function lineTwips(cs: CSSStyleDeclaration): number | undefined {
+  const px = positivePx(cs.lineHeight)
+  return px !== null ? Math.max(20, Math.round(px * 15)) : undefined
+}
+
+function sizeScale(cs: CSSStyleDeclaration, bodySize: number): number | undefined {
+  const px = positivePx(cs.fontSize)
+  return px !== null && bodySize > 0 ? px / bodySize : undefined
+}
+
+function borderToken(cs: CSSStyleDeclaration, side: 'Top' | 'Right' | 'Bottom' | 'Left', underlayHex: string): DocxBorderToken {
+  const lower = side.toLowerCase()
+  const rawStyle = cs.getPropertyValue(`border-${lower}-style`).trim()
+  const widthPx = positivePx(cs.getPropertyValue(`border-${lower}-width`)) ?? 0
+  const isNone = rawStyle === 'none' || rawStyle === 'hidden' || widthPx === 0
+  const style = isNone
+    ? 'none'
+    : rawStyle === 'double' || rawStyle === 'dashed' || rawStyle === 'dotted'
+      ? rawStyle
+      : 'single'
+  const borderColor = painted(cs.getPropertyValue(`border-${lower}-color`), underlayHex) ?? 'D0D7DE'
+  return {
+    style,
+    // Word w:sz 单位是 1/8 pt，1px = 0.75pt = 6 个单位。
+    size: isNone ? 0 : Math.max(2, Math.round(widthPx * 6)),
+    color: borderColor,
+  }
+}
+
+function marginsTwips(cs: CSSStyleDeclaration): { top: number; bottom: number; left: number; right: number } {
+  return {
+    top: Math.round(nonNegativePx(cs.paddingTop) * 15),
+    bottom: Math.round(nonNegativePx(cs.paddingBottom) * 15),
+    left: Math.round(nonNegativePx(cs.paddingLeft) * 15),
+    right: Math.round(nonNegativePx(cs.paddingRight) * 15),
+  }
+}
+
+function alignToken(value: string): string {
+  return value === 'center' || value === 'right' || value === 'justify' ? value : 'left'
+}
+
+interface EditorTypography {
+  fontStack: string
+  monoStack: string
+  bodySize: number
+  lineHeight: number
+  headingScales?: number[]
+  headingLineHeights?: number[]
+  headingColors?: string[]
+  headingFontStacks?: string[]
+  headingAligns?: string[]
+  headingBorderBottoms?: (DocxBorderToken | null)[]
+  headingSpaceBeforePx?: number[]
+  headingSpaceAfterPx?: number[]
+  codeSizeScale: number
+  codeLineHeightRatio: number
+  inlineCodeSizeScale: number
+  inlineCodeColor?: string
+  inlineCodeBackground?: string
+  strongColor?: string
+  paragraphGapPx?: number
+  textIndentPx?: number
+  listLineTwips?: number
+  listSizeScale?: number
+  quoteLineTwips?: number
+  quoteSizeScale?: number
+  quoteColor?: string
+  quoteItalic?: boolean
+  quoteFontStack?: string
+  quoteBorderSize?: number
+  quoteIndentTwips?: number
+  quoteBorder?: string
+  quoteBackground?: string
+  tableCellLineTwips?: number
+  tableCellSizeScale?: number
+  tableHeaderSizeScale?: number
+  tableHeaderBorderBottom?: DocxBorderToken | null
+  tableBorders?: NonNullable<EditorTypographyTableBorders>
+  tableHeaderBackground?: string
+  tableCellMarginsTwips?: { top: number; bottom: number; left: number; right: number }
+  tableHeaderMarginsTwips?: { top: number; bottom: number; left: number; right: number }
+  tableVerticalAlign?: string
+}
+
+interface EditorTypographyTableBorders {
+  top: DocxBorderToken
+  bottom: DocxBorderToken
+  left: DocxBorderToken
+  right: DocxBorderToken
+  insideHorizontal: DocxBorderToken
+  insideVertical: DocxBorderToken
+}
+
 /**
- * 编辑器正文的字体/字号/行高，以及六级标题、代码块、行内代码的计算值。
+ * 编辑器正文的字体/字号/行高，以及标题、引用、列表、代码、表格等组件的计算值。
  *
  * 主题可以直接在 `#editor .cm-content` 或 `.cm-md-*` 类上写规则，所以不能只看变量：
- * 用一根不可见的 `.cm-content` 容器装探针元素，读到什么就是 PDF 打印时的真实字号与行高。
+ * 用一根不可见的 `.cm-content` 容器装探针元素，读到什么就是 PDF 打印时的真实值。
  * 源码模式下 `.cm-content` 会被等宽字体规则接管，读取期间临时摘掉 `source-mode` 并在
  * finally 还原（同一帧内完成，不会画到屏幕上）。
  */
-function editorTypography(backgroundHex: string) {
+function editorTypography(backgroundHex: string): EditorTypography {
   const editor = document.getElementById('editor')
-  const fallbackBody = {
+  const fallbackBody: EditorTypography = {
     fontStack: getComputedStyle(document.body).fontFamily,
     monoStack: '',
     bodySize: 16,
     lineHeight: 1.75,
-    headingScales: undefined as number[] | undefined,
-    headingLineHeights: undefined as number[] | undefined,
-    headingColors: undefined as string[] | undefined,
     codeSizeScale: 0.875,
     codeLineHeightRatio: 1.6,
     inlineCodeSizeScale: 0.875,
-    inlineCodeColor: undefined as string | undefined,
   }
   if (!editor) return fallbackBody
 
@@ -91,20 +198,38 @@ function editorTypography(backgroundHex: string) {
   probe.className = 'cm-content'
   probe.setAttribute('aria-hidden', 'true')
   probe.style.cssText = 'position:absolute;left:-20000px;top:0;width:600px;height:0;visibility:hidden;pointer-events:none;overflow:visible'
-  const addChild = (className: string, tag = 'div', text = 'Aa中') => {
+  const addChild = (parent: HTMLElement, className: string, tag = 'div', text = 'Aa中') => {
     const el = document.createElement(tag)
     el.className = className
     el.textContent = text
-    probe.appendChild(el)
+    parent.appendChild(el)
     return el
   }
-  const headingProbes = [1, 2, 3, 4, 5, 6].map((n) => addChild(`cm-line cm-md-atxheading${n}`))
-  const codeProbe = addChild('cm-md-codeblock cm-md-codeblock-first cm-md-codeblock-last')
-  const inlineLine = addChild('cm-line', 'div', '')
-  const inlineProbe = document.createElement('span')
-  inlineProbe.className = 'cm-md-inlinecode'
-  inlineProbe.textContent = 'Aa'
-  inlineLine.appendChild(inlineProbe)
+
+  const headingProbes = [1, 2, 3, 4, 5, 6].map((n) => addChild(probe, `cm-line cm-md-atxheading${n}`))
+  const paragraphProbe = addChild(probe, 'cm-line cm-md-flow-paragraph')
+  const listProbe = addChild(probe, 'cm-line cm-md-li cm-md-li-unordered cm-md-li-0')
+  const quoteProbe = addChild(probe, 'cm-line cm-md-blockquote')
+  const codeProbe = addChild(probe, 'cm-md-codeblock cm-md-codeblock-first cm-md-codeblock-last')
+  const strongLine = addChild(probe, 'cm-line')
+  addChild(strongLine, 'cm-md-strong', 'span', 'Aa')
+  const inlineLine = addChild(probe, 'cm-line', 'div', '')
+  const inlineProbe = addChild(inlineLine, 'cm-md-inlinecode', 'span', 'Aa')
+
+  // 编辑器表格是 div.cm-md-table-widget（display: table）+ 行/格类名，不是原生 table/td。
+  // 表头行带 cm-md-table-header，第 0 列带 data-column="0" 才有左边框，边框都画在格上。
+  const tableWidget = addChild(probe, 'cm-md-table-widget', 'div', '')
+  const makeTableRow = (extraClass: string) => {
+    const row = addChild(tableWidget, `cm-line cm-md-table-row${extraClass ? ` ${extraClass}` : ''}`)
+    const c0 = addChild(row, 'cm-md-table-cell', 'span', 'Aa')
+    c0.setAttribute('data-column', '0')
+    const c1 = addChild(row, 'cm-md-table-cell', 'span', 'Bb')
+    c1.setAttribute('data-column', '1')
+    return { row, c0, c1 }
+  }
+  const headerTableRow = makeTableRow('cm-md-table-header')
+  const dataTableRow = makeTableRow('')
+  const lastTableRow = makeTableRow('cm-md-table-last')
 
   const body = document.body
   const sourceMode = body.classList.contains('source-mode')
@@ -113,20 +238,24 @@ function editorTypography(backgroundHex: string) {
     editor.appendChild(probe)
     const computed = getComputedStyle(probe)
     const fontStack = computed.fontFamily
-    const fontSizePx = Number.parseFloat(computed.fontSize)
-    const lineHeightPx = Number.parseFloat(computed.lineHeight)
-    const bodySize = Number.isFinite(fontSizePx) && fontSizePx > 0 ? fontSizePx : 16
-    const lineHeight = Number.isFinite(lineHeightPx) && lineHeightPx > 0 ? lineHeightPx / bodySize : 1.75
+    const bodySize = positivePx(computed.fontSize) ?? 16
+    const lineHeightPx = positivePx(computed.lineHeight)
+    const lineHeight = lineHeightPx !== null ? lineHeightPx / bodySize : 1.75
 
     const headingScales: number[] = []
     const headingLineHeights: number[] = []
     const headingColors: string[] = []
+    const headingFontStacks: string[] = []
+    const headingAligns: string[] = []
+    const headingBorderBottoms: (DocxBorderToken | null)[] = []
+    const headingSpaceBeforePx: number[] = []
+    const headingSpaceAfterPx: number[] = []
     let headingsOk = true
     headingProbes.forEach((el, i) => {
       const cs = getComputedStyle(el)
-      const size = Number.parseFloat(cs.fontSize)
-      const lh = Number.parseFloat(cs.lineHeight)
-      if (Number.isFinite(size) && size > 0 && Number.isFinite(lh) && lh > 0) {
+      const size = positivePx(cs.fontSize)
+      const lh = positivePx(cs.lineHeight)
+      if (size !== null && lh !== null) {
         headingScales.push(size / bodySize)
         headingLineHeights.push(lh / size)
         headingColors.push(painted(cs.color, backgroundHex) ?? '24292F')
@@ -136,20 +265,67 @@ function editorTypography(backgroundHex: string) {
         headingLineHeights.push([1.25, 1.3, 1.4, 1.5, 1.5, 1.5][i]!)
         headingColors.push('24292F')
       }
+      headingFontStacks.push(cs.fontFamily)
+      headingAligns.push(alignToken(cs.textAlign))
+      const hb = borderToken(cs, 'Bottom', backgroundHex)
+      headingBorderBottoms.push(hb.style === 'none' ? null : hb)
+      headingSpaceBeforePx.push(nonNegativePx(cs.paddingTop))
+      headingSpaceAfterPx.push(nonNegativePx(cs.paddingBottom))
     })
 
     const codeCs = getComputedStyle(codeProbe)
-    const codeFontPx = Number.parseFloat(codeCs.fontSize)
-    const codeLinePx = Number.parseFloat(codeCs.lineHeight)
-    const codeSizeScale = Number.isFinite(codeFontPx) && codeFontPx > 0 ? codeFontPx / bodySize : 0.875
-    const codeLineHeightRatio = Number.isFinite(codeLinePx) && codeLinePx > 0 && codeFontPx > 0
-      ? codeLinePx / codeFontPx
-      : 1.6
+    const codeFontPx = positivePx(codeCs.fontSize)
+    const codeLinePx = positivePx(codeCs.lineHeight)
+    const codeSizeScale = codeFontPx !== null ? codeFontPx / bodySize : 0.875
+    const codeLineHeightRatio = codeLinePx !== null && codeFontPx !== null ? codeLinePx / codeFontPx : 1.6
 
     const inlineCs = getComputedStyle(inlineProbe)
-    const inlineFontPx = Number.parseFloat(inlineCs.fontSize)
-    const inlineCodeSizeScale = Number.isFinite(inlineFontPx) && inlineFontPx > 0 ? inlineFontPx / bodySize : codeSizeScale
+    const inlineFontPx = positivePx(inlineCs.fontSize)
+    const inlineCodeSizeScale = inlineFontPx !== null ? inlineFontPx / bodySize : codeSizeScale
     const inlineCodeColor = painted(inlineCs.color, backgroundHex) ?? undefined
+    const inlineBgRaw = inlineCs.backgroundColor.trim()
+    const inlineCodeBackground = inlineBgRaw && inlineBgRaw !== 'rgba(0, 0, 0, 0)'
+      ? painted(inlineBgRaw, backgroundHex) ?? undefined
+      : undefined
+
+    const strongCs = getComputedStyle(strongLine.firstElementChild as HTMLElement)
+    const strongColor = painted(strongCs.color, backgroundHex) ?? undefined
+
+    const paraCs = getComputedStyle(paragraphProbe)
+    const paragraphGapPx = positivePx(paraCs.paddingTop) ?? undefined
+    const textIndentPx = positivePx(paraCs.textIndent) ?? undefined
+
+    const listCs = getComputedStyle(listProbe)
+    const listLineTwips = lineTwips(listCs)
+    const listSizeScale = sizeScale(listCs, bodySize)
+
+    const quoteCs = getComputedStyle(quoteProbe)
+    const quoteLineTwips = lineTwips(quoteCs)
+    const quoteSizeScale = sizeScale(quoteCs, bodySize)
+    const quoteColor = painted(quoteCs.color, backgroundHex) ?? undefined
+    const quoteItalic = quoteCs.fontStyle === 'italic'
+    const quoteFontStack = quoteCs.fontFamily
+    const quoteBorderLeftPx = positivePx(quoteCs.borderLeftWidth)
+    const quoteBorderSize = quoteBorderLeftPx !== null && quoteCs.borderLeftStyle !== 'none'
+      ? Math.max(2, Math.round(quoteBorderLeftPx * 6))
+      : undefined
+    const quoteBorder = painted(quoteCs.borderLeftColor, backgroundHex) ?? undefined
+    const quoteIndentTwips = Math.round(nonNegativePx(quoteCs.paddingLeft) * 15)
+    const quotePseudoBg = getComputedStyle(quoteProbe, '::before').backgroundColor.trim()
+    const quoteBackground = quotePseudoBg && quotePseudoBg !== 'rgba(0, 0, 0, 0)'
+      ? painted(quotePseudoBg, backgroundHex) ?? undefined
+      : undefined
+
+    const thCellCs = getComputedStyle(headerTableRow.c0)
+    const tdCell0Cs = getComputedStyle(dataTableRow.c0)
+    const tdCell1Cs = getComputedStyle(dataTableRow.c1)
+    const lastCellCs = getComputedStyle(lastTableRow.c0)
+    const headerAfterBg = getComputedStyle(headerTableRow.row, '::after').backgroundColor.trim()
+    const tableHeaderBackground = headerAfterBg && headerAfterBg !== 'rgba(0, 0, 0, 0)'
+      ? painted(headerAfterBg, backgroundHex) ?? undefined
+      : (painted(thCellCs.backgroundColor, backgroundHex) ?? undefined)
+    const headerBottom = borderToken(thCellCs, 'Bottom', backgroundHex)
+    const vaRaw = tdCell0Cs.verticalAlign
 
     return {
       fontStack,
@@ -159,10 +335,46 @@ function editorTypography(backgroundHex: string) {
       headingScales: headingsOk ? headingScales : undefined,
       headingLineHeights: headingsOk ? headingLineHeights : undefined,
       headingColors: headingsOk ? headingColors : undefined,
+      headingFontStacks,
+      headingAligns,
+      headingBorderBottoms,
+      headingSpaceBeforePx,
+      headingSpaceAfterPx,
       codeSizeScale,
       codeLineHeightRatio,
       inlineCodeSizeScale,
       inlineCodeColor,
+      inlineCodeBackground,
+      strongColor,
+      paragraphGapPx,
+      textIndentPx,
+      listLineTwips,
+      listSizeScale,
+      quoteLineTwips,
+      quoteSizeScale,
+      quoteColor,
+      quoteItalic,
+      quoteFontStack,
+      quoteBorderSize,
+      quoteIndentTwips,
+      quoteBorder,
+      quoteBackground,
+      tableCellLineTwips: lineTwips(tdCell0Cs),
+      tableCellSizeScale: sizeScale(tdCell0Cs, bodySize),
+      tableHeaderSizeScale: sizeScale(thCellCs, bodySize),
+      tableHeaderBorderBottom: headerBottom.style === 'none' ? null : headerBottom,
+      tableBorders: {
+        top: borderToken(thCellCs, 'Top', backgroundHex),
+        bottom: borderToken(lastCellCs, 'Bottom', backgroundHex),
+        left: borderToken(tdCell0Cs, 'Left', backgroundHex),
+        right: borderToken(tdCell1Cs, 'Right', backgroundHex),
+        insideHorizontal: borderToken(tdCell0Cs, 'Bottom', backgroundHex),
+        insideVertical: borderToken(tdCell0Cs, 'Right', backgroundHex),
+      },
+      tableHeaderBackground,
+      tableCellMarginsTwips: marginsTwips(tdCell0Cs),
+      tableHeaderMarginsTwips: marginsTwips(thCellCs),
+      tableVerticalAlign: vaRaw === 'middle' ? 'center' : vaRaw === 'bottom' ? 'bottom' : 'top',
     }
   } catch {
     return fallbackBody
@@ -180,21 +392,21 @@ export function readDocxStyle() {
   // 与 PDF 的 @page { background: bodyBg } 同一来源：取 body 的实际背景色。
   // 页面底色跟随主题后，正文/标题/代码颜色也用主题自己的配色，暗色主题才不会深底深字。
   const background = painted(computed.backgroundColor) ?? color(token('--bg-color'), 'FFFFFF')
+  const typography = editorTypography(background)
   const palette: Palette = {
     text: color(token('--text-color'), LIGHT.text),
     secondaryText: color(token('--text-secondary') || token('--text-muted'), LIGHT.secondaryText),
     link: color(token('--link-color'), LIGHT.link),
-    inlineCodeBackground: painted(token('--code-bg'), background) ?? LIGHT.inlineCodeBackground,
+    inlineCodeBackground: typography.inlineCodeBackground ?? painted(token('--code-bg'), background) ?? LIGHT.inlineCodeBackground,
     codeBlockBackground: painted(token('--code-block-bg'), background) ?? LIGHT.codeBlockBackground,
     codeBlockText: color(token('--code-block-text') || token('--text-color'), LIGHT.codeBlockText),
     highlightBackground: painted(token('--highlight-bg'), background) ?? LIGHT.highlightBackground,
-    blockquoteBorder: color(token('--blockquote-border'), LIGHT.blockquoteBorder),
-    blockquoteBackground: token('--blockquote-bg') ? painted(token('--blockquote-bg'), background) : null,
+    blockquoteBorder: typography.quoteBorder ?? color(token('--blockquote-border'), LIGHT.blockquoteBorder),
+    blockquoteBackground: typography.quoteBackground ?? (token('--blockquote-bg') ? painted(token('--blockquote-bg'), background) : null),
     border: color(token('--border-color'), LIGHT.border),
-    tableHeaderBackground: painted(token('--table-header-bg'), background) ?? LIGHT.tableHeaderBackground,
+    tableHeaderBackground: typography.tableHeaderBackground ?? painted(token('--table-header-bg'), background) ?? LIGHT.tableHeaderBackground,
   }
 
-  const typography = editorTypography(background)
   const strongToken = token('--doc-strong-color')
   return {
     ...palette,
@@ -206,10 +418,34 @@ export function readDocxStyle() {
     headingScales: typography.headingScales,
     headingLineHeights: typography.headingLineHeights,
     headingColors: typography.headingColors,
+    headingFontStacks: typography.headingFontStacks,
+    headingAligns: typography.headingAligns,
+    headingBorderBottoms: typography.headingBorderBottoms,
+    headingSpaceBeforePx: typography.headingSpaceBeforePx,
+    headingSpaceAfterPx: typography.headingSpaceAfterPx,
     codeSizeScale: typography.codeSizeScale,
     codeLineHeightRatio: typography.codeLineHeightRatio,
     inlineCodeSizeScale: typography.inlineCodeSizeScale,
-    strongColor: strongToken ? color(strongToken, palette.text) : undefined,
+    strongColor: typography.strongColor ?? (strongToken ? color(strongToken, palette.text) : undefined),
     inlineCodeColor: typography.inlineCodeColor,
+    paragraphGapPx: typography.paragraphGapPx,
+    textIndentPx: typography.textIndentPx,
+    listLineTwips: typography.listLineTwips,
+    listSizeScale: typography.listSizeScale,
+    quoteLineTwips: typography.quoteLineTwips,
+    quoteSizeScale: typography.quoteSizeScale,
+    quoteColor: typography.quoteColor,
+    quoteItalic: typography.quoteItalic,
+    quoteFontStack: typography.quoteFontStack,
+    quoteBorderSize: typography.quoteBorderSize,
+    quoteIndentTwips: typography.quoteIndentTwips,
+    tableCellLineTwips: typography.tableCellLineTwips,
+    tableCellSizeScale: typography.tableCellSizeScale,
+    tableHeaderSizeScale: typography.tableHeaderSizeScale,
+    tableHeaderBorderBottom: typography.tableHeaderBorderBottom,
+    tableBorders: typography.tableBorders,
+    tableCellMarginsTwips: typography.tableCellMarginsTwips,
+    tableHeaderMarginsTwips: typography.tableHeaderMarginsTwips,
+    tableVerticalAlign: typography.tableVerticalAlign,
   }
 }

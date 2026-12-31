@@ -38,6 +38,43 @@ export interface DocxStyle {
   inlineCodeSizeScale?: number
   strongColor?: string
   inlineCodeColor?: string
+  paragraphGapPx?: number
+  textIndentPx?: number
+  listLineTwips?: number
+  listSizeScale?: number
+  quoteLineTwips?: number
+  quoteSizeScale?: number
+  quoteColor?: string
+  quoteItalic?: boolean
+  quoteFontStack?: string
+  quoteBorderSize?: number
+  quoteIndentTwips?: number
+  headingFontStacks?: string[]
+  headingAligns?: string[]
+  headingBorderBottoms?: (DocxBorderToken | null)[]
+  headingSpaceBeforePx?: number[]
+  headingSpaceAfterPx?: number[]
+  tableCellLineTwips?: number
+  tableCellSizeScale?: number
+  tableHeaderSizeScale?: number
+  tableHeaderBorderBottom?: DocxBorderToken | null
+  tableBorders?: {
+    top: DocxBorderToken
+    bottom: DocxBorderToken
+    left: DocxBorderToken
+    right: DocxBorderToken
+    insideHorizontal: DocxBorderToken
+    insideVertical: DocxBorderToken
+  }
+  tableCellMarginsTwips?: { top: number; bottom: number; left: number; right: number }
+  tableHeaderMarginsTwips?: { top: number; bottom: number; left: number; right: number }
+  tableVerticalAlign?: string
+}
+
+export interface DocxBorderToken {
+  style: 'single' | 'double' | 'dashed' | 'dotted' | 'none'
+  size: number
+  color: string
 }
 
 export interface MathFormula {
