@@ -430,21 +430,91 @@ function concreteFamilies(stack: string): string[] {
   return families
 }
 
+type HostPlatform = 'win32' | 'darwin' | 'linux'
+type NativeFontKey = 'sans' | 'serif' | 'mono' | 'cjkSans' | 'cjkSerif' | 'cjkKai' | 'cjkFangsong'
+
+function hostPlatform(): HostPlatform {
+  if (process.platform === 'win32') return 'win32'
+  if (process.platform === 'darwin') return 'darwin'
+  return 'linux'
+}
+
+// 各系统原生字体：同一语义（无衬线/衬线/等宽、中文黑/宋/楷/仿宋）在各平台的标准替代。
+const NATIVE_FONTS: Record<HostPlatform, Record<NativeFontKey, string>> = {
+  win32: {
+    sans: 'Segoe UI',
+    serif: 'Times New Roman',
+    mono: 'Consolas',
+    cjkSans: 'Microsoft YaHei',
+    cjkSerif: 'SimSun',
+    cjkKai: 'KaiTi',
+    cjkFangsong: 'FangSong',
+  },
+  darwin: {
+    sans: 'Helvetica Neue',
+    serif: 'Georgia',
+    mono: 'Menlo',
+    cjkSans: 'PingFang SC',
+    cjkSerif: 'Songti SC',
+    cjkKai: 'Kaiti SC',
+    cjkFangsong: 'STFangsong',
+  },
+  linux: {
+    sans: 'Noto Sans',
+    serif: 'Noto Serif',
+    mono: 'DejaVu Sans Mono',
+    cjkSans: 'Noto Sans CJK SC',
+    cjkSerif: 'Noto Serif CJK SC',
+    cjkKai: 'AR PL UKai CN',
+    cjkFangsong: 'Noto Serif CJK SC',
+  },
+}
+
+function nativeFont(key: NativeFontKey): string {
+  return NATIVE_FONTS[hostPlatform()][key]
+}
+
+// 区域后缀按整词匹配（TC/HK），避免把拉丁字体名里的 sc/tc 子串（如 Chakra Petch）误判。
+const TRADITIONAL_REGION_RE = /(?:^|[\s,;/_-])(?:TC|HK)(?=$|[\s,;/_-])/i
+
+function nativeFontKeyFor(name: string, mono: boolean): NativeFontKey {
+  if (mono) return 'mono'
+  const lower = name.toLowerCase()
+  if (/(fangsong|仿宋)/i.test(lower)) return 'cjkFangsong'
+  if (/(kaiti|stkaiti|simkai|ukai|wenkai|yozai|楷)/i.test(lower)) return 'cjkKai'
+  if (/(songti|stsong|simsun|nsimsun|mingliu|pmingliu|source han serif|noto serif|思源宋|宋)/i.test(lower)) return 'cjkSerif'
+  if (/(pingfang|heiti|stheiti|stxihei|hiragino|yahei|jhenghei|simhei|dengxian|yuanti|source han sans|noto sans|思源黑|雅黑|黑体|等线)/i.test(lower)) return 'cjkSans'
+  if (/(mono|courier|consolas|menlo|monaco|cascadia|code)/i.test(lower)) return 'mono'
+  if (/(georgia|times|garamond|cambria|palatino|serif)/i.test(lower)) return 'serif'
+  if (/(sans|helvetica|arial|segoe|inter|roboto)/i.test(lower)) return 'sans'
+  return 'cjkSans'
+}
+
+/**
+ * Word 会把 rFonts 里的字体名原样交给打开文档的系统查找。带 TC/HK 区域后缀的
+ * 繁体区域字体（PingFang TC、Songti TC、Noto Sans TC 等）在 Windows 标准字体里
+ * 没有同名项，Word 只能回退到默认字体，出现缺字或中西文错位。这里按当前系统的
+ * 原生字体表换成同语义字体（黑→黑、宋→宋、楷→楷、仿宋→仿宋），只替换字体名，
+ * 字号、字重、斜体等 run 属性保持不动。其他字体名原样保留。
+ */
+function normalizeFontFamily(name: string, mono: boolean): string {
+  if (!TRADITIONAL_REGION_RE.test(name)) return name
+  return nativeFont(nativeFontKeyFor(name, mono))
+}
+
 function fontName(stack: string, mono: boolean): string {
   // 栈里已是渲染端筛过的可用字体（或调用方直接传入的字体栈）：严格按栈序取第一个，
   // 与 CSS font-family 回退顺序一致，不拿平台偏好越过前面的字族。
   const families = concreteFamilies(stack)
-  if (families[0]) return families[0]
-  const platform = process.platform
-  if (mono) return platform === 'win32' ? 'Consolas' : platform === 'darwin' ? 'Menlo' : 'DejaVu Sans Mono'
-  return platform === 'win32' ? 'Segoe UI' : platform === 'darwin' ? 'Helvetica Neue' : 'Noto Sans'
+  if (families[0]) return normalizeFontFamily(families[0], mono)
+  return nativeFont(mono ? 'mono' : 'sans')
 }
 
 /** 字体槽位：ascii/hAnsi/cs 用西文/等宽字体，eastAsia 单独给中文字体，避免中文落进西文字体槽。 */
 function fontSlotsOf(stack: string, ascii: string): FontSlots {
   const families = concreteFamilies(stack)
   const cjkHit = families.find((family) => CJK_FONT_RE.test(family))
-  const eastAsia = cjkHit ?? (process.platform === 'darwin' ? 'PingFang SC' : process.platform === 'win32' ? 'Microsoft YaHei' : 'Noto Sans CJK SC')
+  const eastAsia = cjkHit ? normalizeFontFamily(cjkHit, false) : nativeFont('cjkSans')
   return { ascii, hAnsi: ascii, eastAsia, cs: ascii }
 }
 

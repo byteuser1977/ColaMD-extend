@@ -328,6 +328,49 @@ for (const [index, fc] of fontCases.entries()) {
     (!fc.ascii || slot.includes(`w:ascii="${fc.ascii}"`)) && slot.includes(`w:eastAsia="${fc.eastAsia}"`), slot)
 }
 
+// 11b. 带 TC/HK 区域后缀的繁体字体按当前系统映射到原生同语义字体，且不残留 TC 字样
+const tcCases = [
+  { stack: '"PingFang TC", "Noto Sans TC", sans-serif', win32: 'Microsoft YaHei', darwin: 'PingFang SC', linux: 'Noto Sans CJK SC' },
+  { stack: '"Songti TC", serif', win32: 'SimSun', darwin: 'Songti SC', linux: 'Noto Serif CJK SC' },
+  { stack: '"Kaiti TC", serif', win32: 'KaiTi', darwin: 'Kaiti SC', linux: 'AR PL UKai CN' },
+  { stack: '"STFangsong TC", serif', win32: 'FangSong', darwin: 'STFangsong', linux: 'Noto Serif CJK SC' },
+  { stack: '"Heiti HK", sans-serif', win32: 'Microsoft YaHei', darwin: 'PingFang SC', linux: 'Noto Sans CJK SC' },
+]
+for (const [index, tc] of tcCases.entries()) {
+  for (const platform of ['win32', 'darwin', 'linux']) {
+    const tcPath = join(WORK, `font-tc-${index}-${platform}.docx`)
+    const prevPlatform = process.platform
+    Object.defineProperty(process, 'platform', { value: platform, configurable: true })
+    try {
+      writeFileSync(tcPath, await markdownToDocx({
+        content: '**加粗** *斜体* 正文',
+        sourcePath: null,
+        style: { bodyFontStack: tc.stack, bodySize: 18 },
+      }))
+    } finally {
+      Object.defineProperty(process, 'platform', { value: prevPlatform, configurable: true })
+    }
+    const tcXml = (await readAllXml(tcPath))['word/document.xml']
+    const tcSlots = [...tcXml.matchAll(/<w:rFonts ([^/>]*)\/>/g)].map((m) => m[1])
+    const expected = tc[platform]
+    const residue = tcSlots.filter((slot) => /(?:^|[\s"'])(?:TC|HK)(?=$|[\s"'])/i.test(slot))
+    check(`TC 字体在 ${platform} 映射到 ${expected}`,
+      tcSlots.length > 0
+      && tcSlots.every((slot) => slot.includes(`w:ascii="${expected}"`) && slot.includes(`w:eastAsia="${expected}"`))
+      && residue.length === 0,
+      residue[0] ?? tcSlots[0])
+    if (platform === 'win32' && index === 0) {
+      const runs = [...tcXml.matchAll(/<w:r>[\s\S]*?<\/w:r>/g)].map((m) => m[0])
+      const boldRun = runs.find((run) => run.includes('加粗')) ?? ''
+      const italicRun = runs.find((run) => run.includes('斜体')) ?? ''
+      check('TC 字体替换保留字号、加粗与斜体',
+        boldRun.includes(`w:ascii="${expected}"`) && boldRun.includes('<w:b/>') && boldRun.includes('<w:sz w:val="27"/>')
+        && italicRun.includes(`w:ascii="${expected}"`) && italicRun.includes('<w:i/>'),
+        `${boldRun.slice(0, 220)} | ${italicRun.slice(0, 220)}`)
+    }
+  }
+}
+
 // 12. 分组件行距/字号/对齐/缩进与标题边框、字体槽
 const compPath = join(WORK, 'components.docx')
 writeFileSync(compPath, await markdownToDocx({
