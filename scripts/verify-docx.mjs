@@ -84,7 +84,7 @@ const fixture = [
 ].join('\n')
 
 const require_ = createRequire(import.meta.url)
-const { markdownToDocx } = require_(bundle)
+const { markdownToDocx, installedFontFamilies, normalizeFontFamily } = require_(bundle)
 
 // docx 本质是 zip。macOS/Linux 自带 unzip；Windows 没有，借 PowerShell 的
 // Expand-Archive 兜底（它只认 .zip 后缀，复制一份再解）。
@@ -328,14 +328,16 @@ for (const [index, fc] of fontCases.entries()) {
     (!fc.ascii || slot.includes(`w:ascii="${fc.ascii}"`)) && slot.includes(`w:eastAsia="${fc.eastAsia}"`), slot)
 }
 
-// 11b. 带 TC/HK 区域后缀的繁体字体按当前系统映射到原生同语义字体，且不残留 TC 字样
+// 11b. 带 TC/HK 区域后缀的字体：当前系统能找到就保留原名，找不到才映射到原生同语义字体
 const tcCases = [
-  { stack: '"PingFang TC", "Noto Sans TC", sans-serif', win32: 'Microsoft YaHei', darwin: 'PingFang SC', linux: 'Noto Sans CJK SC' },
-  { stack: '"Songti TC", serif', win32: 'SimSun', darwin: 'Songti SC', linux: 'Noto Serif CJK SC' },
-  { stack: '"Kaiti TC", serif', win32: 'KaiTi', darwin: 'Kaiti SC', linux: 'AR PL UKai CN' },
-  { stack: '"STFangsong TC", serif', win32: 'FangSong', darwin: 'STFangsong', linux: 'Noto Serif CJK SC' },
-  { stack: '"Heiti HK", sans-serif', win32: 'Microsoft YaHei', darwin: 'PingFang SC', linux: 'Noto Sans CJK SC' },
+  { source: 'PingFang TC', stack: '"PingFang TC", "Noto Sans TC", sans-serif', win32: 'Microsoft YaHei', darwin: 'PingFang SC', linux: 'Noto Sans CJK SC' },
+  { source: 'Songti TC', stack: '"Songti TC", serif', win32: 'SimSun', darwin: 'Songti SC', linux: 'Noto Serif CJK SC' },
+  { source: 'Kaiti TC', stack: '"Kaiti TC", serif', win32: 'KaiTi', darwin: 'Kaiti SC', linux: 'AR PL UKai CN' },
+  { source: 'STFangsong TC', stack: '"STFangsong TC", serif', win32: 'FangSong', darwin: 'STFangsong', linux: 'Noto Serif CJK SC' },
+  { source: 'Heiti HK', stack: '"Heiti HK", sans-serif', win32: 'Microsoft YaHei', darwin: 'PingFang SC', linux: 'Noto Sans CJK SC' },
 ]
+const realPlatform = process.platform
+const hostInstalled = await installedFontFamilies()
 for (const [index, tc] of tcCases.entries()) {
   for (const platform of ['win32', 'darwin', 'linux']) {
     const tcPath = join(WORK, `font-tc-${index}-${platform}.docx`)
@@ -352,12 +354,13 @@ for (const [index, tc] of tcCases.entries()) {
     }
     const tcXml = (await readAllXml(tcPath))['word/document.xml']
     const tcSlots = [...tcXml.matchAll(/<w:rFonts ([^/>]*)\/>/g)].map((m) => m[1])
-    const expected = tc[platform]
+    const kept = platform === realPlatform && hostInstalled?.has(tc.source.toLowerCase()) === true
+    const expected = kept ? tc.source : tc[platform]
     const residue = tcSlots.filter((slot) => /(?:^|[\s"'])(?:TC|HK)(?=$|[\s"'])/i.test(slot))
-    check(`TC 字体在 ${platform} 映射到 ${expected}`,
+    check(`TC 字体在 ${platform} ${kept ? '已安装保留原名' : `映射到 ${expected}`}`,
       tcSlots.length > 0
       && tcSlots.every((slot) => slot.includes(`w:ascii="${expected}"`) && slot.includes(`w:eastAsia="${expected}"`))
-      && residue.length === 0,
+      && (kept || residue.length === 0),
       residue[0] ?? tcSlots[0])
     if (platform === 'win32' && index === 0) {
       const runs = [...tcXml.matchAll(/<w:r>[\s\S]*?<\/w:r>/g)].map((m) => m[0])
@@ -370,6 +373,13 @@ for (const [index, tc] of tcCases.entries()) {
     }
   }
 }
+// 找到的字体不映射；未找到的才映射（用可控字体集合直接验证两条分支）
+const foundKept = normalizeFontFamily('PingFang TC', false, new Set(['pingfang tc']))
+const missingMapped = normalizeFontFamily('PingFang TC', false, new Set(['microsoft yahei']))
+check('已安装的 TC 字体保留原名不映射', foundKept === 'PingFang TC', foundKept)
+check('未安装的 TC 字体映射为当前系统原生字体',
+  missingMapped !== 'PingFang TC' && !/(?:^|[\s"'])(?:TC|HK)(?=$|[\s"'])/i.test(missingMapped),
+  missingMapped)
 
 // 12. 分组件行距/字号/对齐/缩进与标题边框、字体槽
 const compPath = join(WORK, 'components.docx')

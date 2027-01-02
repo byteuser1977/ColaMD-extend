@@ -1,6 +1,8 @@
 import { nativeImage, type NativeImage } from 'electron'
+import { execFile } from 'child_process'
 import { basename, dirname, extname, isAbsolute, resolve } from 'path'
 import { fileURLToPath } from 'url'
+import { promisify } from 'util'
 // 表格格线由 Lezer 按编辑器规则判定（代码里的竖线、链接地址里的竖线不拆格），
 // 再由 remark 解析每格原始行内内容（见 markdown-for-word.ts）。
 import { parseMarkdownForWord, type MarkdownNode } from './markdown-for-word'
@@ -474,6 +476,93 @@ function nativeFont(key: NativeFontKey): string {
   return NATIVE_FONTS[hostPlatform()][key]
 }
 
+const execFileAsync = promisify(execFile)
+type InstalledFontSet = Set<string> | null
+const installedFontCache = new Map<HostPlatform, Promise<InstalledFontSet>>()
+
+function fontLookupKey(name: string): string {
+  return name.trim().replace(/^["']|["']$/g, '').replace(/\s+/g, ' ').toLowerCase()
+}
+
+/** 列出当前系统已安装的字体族名（含本地化名）；查询失败返回空数组，由调用方按「未找到」处理。 */
+async function listInstalledFontNames(platform: HostPlatform): Promise<string[]> {
+  if (platform === 'win32') {
+    const names: string[] = []
+    for (const key of [
+      'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts',
+      'HKCU\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts',
+    ]) {
+      try {
+        const { stdout } = await execFileAsync('reg', ['query', key], { windowsHide: true, maxBuffer: 8 * 1024 * 1024, timeout: 10000 })
+        for (const line of String(stdout).split(/\r?\n/)) {
+          const idx = line.indexOf('REG_SZ')
+          if (idx < 0) continue
+          const raw = line.slice(0, idx).trim()
+          if (!raw) continue
+          const cleaned = raw.replace(/\s*\((?:TrueType|OpenType|All res|Vector|Raster|Bitmap)\)\s*$/i, '')
+          for (const part of cleaned.split(/\s+&\s+/)) {
+            const name = part.trim()
+            if (name) names.push(name)
+          }
+        }
+      } catch { /* 某个注册表分支不存在时忽略 */ }
+    }
+    return names
+  }
+  if (platform === 'darwin') {
+    const script = [
+      'ObjC.import("AppKit")',
+      'const fm = $.NSFontManager.sharedFontManager',
+      'const out = []',
+      'for (const f of fm.availableFontFamilies.js) {',
+      '  out.push(String(f))',
+      '  try { const loc = fm.localizedNameForFamilyFace($(f), $()); const s = loc && loc.js ? String(loc.js) : ""; if (s) out.push(s) } catch (e) {}',
+      '}',
+      'out.join("\\n")',
+    ].join('; ')
+    try {
+      const { stdout } = await execFileAsync('osascript', ['-l', 'JavaScript', '-e', script], { maxBuffer: 8 * 1024 * 1024, timeout: 15000 })
+      return String(stdout).split(/\r?\n/)
+    } catch {
+      return []
+    }
+  }
+  try {
+    const { stdout } = await execFileAsync('fc-list', ['--format=%{family}\\n'], { maxBuffer: 8 * 1024 * 1024, timeout: 10000 })
+    const names: string[] = []
+    for (const line of String(stdout).split(/\r?\n/)) {
+      for (const part of line.split(',')) {
+        const name = part.trim()
+        if (name) names.push(name)
+      }
+    }
+    return names
+  } catch {
+    return []
+  }
+}
+
+function installedFontsFor(platform: HostPlatform): Promise<InstalledFontSet> {
+  const cached = installedFontCache.get(platform)
+  if (cached) return cached
+  const promise = (async () => {
+    const names = await listInstalledFontNames(platform)
+    const set = new Set<string>()
+    for (const name of names) {
+      const key = fontLookupKey(name)
+      if (key) set.add(key)
+    }
+    return set.size > 0 ? set : null
+  })()
+  installedFontCache.set(platform, promise)
+  return promise
+}
+
+/** 供验收脚本查询当前系统已安装字体；生产路径同样复用这份结果。 */
+export async function installedFontFamilies(): Promise<Set<string> | null> {
+  return installedFontsFor(hostPlatform())
+}
+
 // 区域后缀按整词匹配（TC/HK），避免把拉丁字体名里的 sc/tc 子串（如 Chakra Petch）误判。
 const TRADITIONAL_REGION_RE = /(?:^|[\s,;/_-])(?:TC|HK)(?=$|[\s,;/_-])/i
 
@@ -492,29 +581,31 @@ function nativeFontKeyFor(name: string, mono: boolean): NativeFontKey {
 
 /**
  * Word 会把 rFonts 里的字体名原样交给打开文档的系统查找。带 TC/HK 区域后缀的
- * 繁体区域字体（PingFang TC、Songti TC、Noto Sans TC 等）在 Windows 标准字体里
- * 没有同名项，Word 只能回退到默认字体，出现缺字或中西文错位。这里按当前系统的
- * 原生字体表换成同语义字体（黑→黑、宋→宋、楷→楷、仿宋→仿宋），只替换字体名，
- * 字号、字重、斜体等 run 属性保持不动。其他字体名原样保留。
+ * 繁体区域字体（PingFang TC、Songti TC、Noto Sans TC 等）若在当前系统找不到，
+ * 直接写进 docx 后 Word 只能回退到默认字体，出现缺字或中西文错位。这里只在
+ * 当前系统确实没有该字体时才按原生字体表换成同语义字体（黑→黑、宋→宋、楷→楷、
+ * 仿宋→仿宋）；能找到的字体保持原名。只替换字体名，字号、字重、斜体等 run 属性
+ * 保持不动。其他字体名原样保留。
  */
-function normalizeFontFamily(name: string, mono: boolean): string {
+export function normalizeFontFamily(name: string, mono: boolean, installed: InstalledFontSet): string {
   if (!TRADITIONAL_REGION_RE.test(name)) return name
+  if (installed && installed.has(fontLookupKey(name))) return name
   return nativeFont(nativeFontKeyFor(name, mono))
 }
 
-function fontName(stack: string, mono: boolean): string {
+function fontName(stack: string, mono: boolean, installed: InstalledFontSet): string {
   // 栈里已是渲染端筛过的可用字体（或调用方直接传入的字体栈）：严格按栈序取第一个，
   // 与 CSS font-family 回退顺序一致，不拿平台偏好越过前面的字族。
   const families = concreteFamilies(stack)
-  if (families[0]) return normalizeFontFamily(families[0], mono)
+  if (families[0]) return normalizeFontFamily(families[0], mono, installed)
   return nativeFont(mono ? 'mono' : 'sans')
 }
 
 /** 字体槽位：ascii/hAnsi/cs 用西文/等宽字体，eastAsia 单独给中文字体，避免中文落进西文字体槽。 */
-function fontSlotsOf(stack: string, ascii: string): FontSlots {
+function fontSlotsOf(stack: string, ascii: string, installed: InstalledFontSet): FontSlots {
   const families = concreteFamilies(stack)
   const cjkHit = families.find((family) => CJK_FONT_RE.test(family))
-  const eastAsia = cjkHit ? normalizeFontFamily(cjkHit, false) : nativeFont('cjkSans')
+  const eastAsia = cjkHit ? normalizeFontFamily(cjkHit, false, installed) : nativeFont('cjkSans')
   return { ascii, hAnsi: ascii, eastAsia, cs: ascii }
 }
 
@@ -1415,9 +1506,20 @@ export async function markdownToDocx(input: DocxExportInput): Promise<Buffer> {
   prepareLists(tree.children, listState)
   const remoteImages = await remoteImagesFor(tree)
 
-  const bodyFont = fontName(style.bodyFontStack, false)
-  const monoFont = fontName(style.monoFontStack, true)
-  const quoteFont = style.quoteFontStack ? fontName(style.quoteFontStack, false) : bodyFont
+  // 只有字体栈里出现 TC/HK 区域字体时才查询本机已安装字体；已安装则保留原名，找不到才回退映射。
+  const fontStacks = [
+    style.bodyFontStack,
+    style.monoFontStack,
+    style.quoteFontStack,
+    ...(style.headingFontStacks ?? []),
+  ].filter((stack): stack is string => typeof stack === 'string' && stack.trim() !== '')
+  const needsInstalledProbe = fontStacks.some((stack) =>
+    concreteFamilies(stack).some((family) => TRADITIONAL_REGION_RE.test(family)))
+  const installedFonts = needsInstalledProbe ? await installedFontsFor(hostPlatform()) : null
+
+  const bodyFont = fontName(style.bodyFontStack, false, installedFonts)
+  const monoFont = fontName(style.monoFontStack, true, installedFonts)
+  const quoteFont = style.quoteFontStack ? fontName(style.quoteFontStack, false, installedFonts) : bodyFont
   const headingStacks = style.headingFontStacks
   const paragraphLine = Math.max(20, Math.round(style.lineHeight * style.bodySize * 15))
   const quoteSizePx = style.bodySize * (style.quoteSizeScale ?? 1)
@@ -1425,12 +1527,12 @@ export async function markdownToDocx(input: DocxExportInput): Promise<Buffer> {
     style,
     bodyFont,
     monoFont,
-    bodyFontSlots: fontSlotsOf(style.bodyFontStack, bodyFont),
-    monoFontSlots: fontSlotsOf(style.monoFontStack, monoFont),
+    bodyFontSlots: fontSlotsOf(style.bodyFontStack, bodyFont, installedFonts),
+    monoFontSlots: fontSlotsOf(style.monoFontStack, monoFont, installedFonts),
     headingFontSlots: headingStacks
-      ? headingStacks.map((stack) => fontSlotsOf(stack, fontName(stack, false)))
-      : Array.from({ length: 6 }, () => fontSlotsOf(style.bodyFontStack, bodyFont)),
-    quoteFontSlots: style.quoteFontStack ? fontSlotsOf(style.quoteFontStack, quoteFont) : fontSlotsOf(style.bodyFontStack, bodyFont),
+      ? headingStacks.map((stack) => fontSlotsOf(stack, fontName(stack, false, installedFonts), installedFonts))
+      : Array.from({ length: 6 }, () => fontSlotsOf(style.bodyFontStack, bodyFont, installedFonts)),
+    quoteFontSlots: style.quoteFontStack ? fontSlotsOf(style.quoteFontStack, quoteFont, installedFonts) : fontSlotsOf(style.bodyFontStack, bodyFont, installedFonts),
     bodySizeHalf: halfPoints(style.bodySize),
     // 行距按编辑器 CSS 换算成绝对 twips（lineHeight × 字号 px，1px = 15 twips），
     // 全部配合 AT_LEAST 使用。AUTO 是「单倍行距的倍数」，会把字体自身的度量
